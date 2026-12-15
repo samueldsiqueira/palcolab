@@ -14,6 +14,7 @@ import { TextInput, btnCls, primaryCls, useMedia } from './ui';
 
 const TOOLS: [Tool, string, string][] = [
   ['select', 'Selecionar', 'V'],
+  ['pan', 'Mão', 'H'],
   ['measure', 'Régua', 'M'],
   ['calibrate', 'Calibrar planta', 'K'],
   ['polygon', 'Polígono do palco', 'P'],
@@ -156,6 +157,7 @@ export default function App() {
         const step = e.shiftKey ? 1 : Math.max(s.gridSnap, 0.05);
         nudge(k === 'arrowleft' ? -step : k === 'arrowright' ? step : 0, k === 'arrowup' ? -step : k === 'arrowdown' ? step : 0);
       } else if (!mod && k === 'v') s.setTool('select');
+      else if (!mod && k === 'h') s.setTool('pan');
       else if (!mod && k === 'm') s.setTool('measure');
       else if (!mod && k === 'k') s.setTool('calibrate');
       else if (!mod && k === 'p') s.setTool('polygon');

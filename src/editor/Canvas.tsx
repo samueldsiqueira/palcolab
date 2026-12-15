@@ -298,7 +298,7 @@ export default function Canvas() {
   const onMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (afterTouch()) return;
     const b = e.evt.button;
-    if (b === 1 || b === 2 || (b === 0 && space)) { pan.current = { x: e.evt.clientX, y: e.evt.clientY }; return; }
+    if (b === 1 || b === 2 || (b === 0 && (space || tool === 'pan'))) { pan.current = { x: e.evt.clientX, y: e.evt.clientY }; return; }
     if (b !== 0) return;
     const w = worldAt();
     if (tool !== 'select') toolClick(w);
@@ -324,7 +324,7 @@ export default function Canvas() {
     if (pts.length === 0) return;
     const w = screenToWorld(cam, pts[0]);
     setCursor(w);
-    if (tool !== 'select') toolClick(w);
+    if (tool !== 'select' && tool !== 'pan') toolClick(w);
     else if (e.target === stageRef.current) Object.assign(t, { mode: 'pan', x: pts[0].x, y: pts[0].y, moved: false });
   };
 
@@ -426,10 +426,10 @@ export default function Canvas() {
   const end = measure ? (measure.b ?? cursor) : null;
   const interactiveTool = tool === 'select' && !space && !exportLayers && !pinching;
   const barPx = [0.5, 1, 2, 5, 10, 20, 50].find((m) => m * cam.ppm >= 60) ?? 50;
-  const hint = tool === 'measure' ? 'Régua: marque dois pontos.' : tool === 'calibrate' ? 'Calibrar planta: marque dois pontos de distância conhecida.' : tool === 'polygon' ? `Polígono: marque os vértices (${poly.length}).` : COARSE ? 'Um dedo move · pinça dá zoom' : 'Scroll move · Ctrl + scroll dá zoom · Espaço + arrastar move';
+  const hint = tool === 'pan' ? 'Mão: arraste para mover a planta.' : tool === 'measure' ? 'Régua: marque dois pontos.' : tool === 'calibrate' ? 'Calibrar planta: marque dois pontos de distância conhecida.' : tool === 'polygon' ? `Polígono: marque os vértices (${poly.length}).` : COARSE ? 'Um dedo move · pinça dá zoom' : 'Scroll move · Ctrl + scroll dá zoom · Espaço + arrastar move';
 
   return (
-    <div ref={boxRef} className="relative h-full w-full touch-none select-none overflow-hidden bg-slate-100" style={{ cursor: pan.current || space ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={boxRef} className="relative h-full w-full touch-none select-none overflow-hidden bg-slate-100" style={{ cursor: pan.current ? 'grabbing' : space || tool === 'pan' ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
       <Stage ref={stageRef} width={size.w} height={size.h} onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp} onWheel={onWheel} onDblClick={() => tool === 'polygon' && finishPolygon()} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
         <Layer>
           <Group x={cam.x} y={cam.y} scaleX={cam.ppm} scaleY={cam.ppm}>

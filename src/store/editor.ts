@@ -6,7 +6,7 @@ import { addObject, applyAutoPatch, newProject, nextInputCh, nextMixN, removeObj
 import { uid, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
 import { findBar, followBar, isBar, snapOnBar, type Bar } from '../domain/snap';
 
-export type Tool = 'select' | 'measure' | 'calibrate' | 'polygon';
+export type Tool = 'select' | 'pan' | 'measure' | 'calibrate' | 'polygon';
 
 const HISTORY_LIMIT = 100;
 
