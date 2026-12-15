@@ -19,7 +19,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-konva": "^19.3.2",
-    "stagekit-icons": "^1.1.0",
+    "stagekit-icons": "^1.2.0",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },

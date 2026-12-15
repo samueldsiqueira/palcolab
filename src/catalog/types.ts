@@ -1,3 +1,4 @@
+import type { StageIconKey } from 'stagekit-icons';
 import type { LayerId } from '../domain/schema';
 
 export type SymbolId =
@@ -20,6 +21,8 @@ export interface CatalogItem {
   layer: LayerId;
   category: string;
   symbol: SymbolId;
+  // Ícone próprio do item; sem ele vale o ícone padrão do símbolo.
+  icon?: StageIconKey;
   // Pegada desenhada na planta, em metros.
   w: number;
   h: number;

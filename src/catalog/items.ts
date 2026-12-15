@@ -73,6 +73,10 @@ const S = (
   w: number, h: number, powerW: number, extra: Partial<CatalogItem> = {},
 ): CatalogItem => ({ id, name, layer: 'som', category, symbol, w, h, powerW, weightKg: 0, ...extra });
 
+// Instrumento: pegada aproximada, com ícone próprio.
+const I = (id: string, name: string, category: string, icon: CatalogItem['icon'], w: number, h: number, powerW = 0): CatalogItem =>
+  S(id, name, category, 'box', w, h, powerW, { icon });
+
 const AUDIO: CatalogItem[] = [
   S('line_array', 'Line array (por lado)', 'P.A.', 'linearray', 1.1, 0.6, 4000, { weightKg: 300 }),
   S('subwoofer', 'Subwoofer', 'P.A.', 'sub', 1.1, 0.8, 2000, { weightKg: 60 }),
@@ -103,6 +107,35 @@ const AUDIO: CatalogItem[] = [
   S('teclado', 'Teclado', 'Backline', 'keys', 1.3, 0.4, 50),
   S('percussao', 'Percussão', 'Backline', 'percussion', 1.2, 1, 0),
   S('cabine_dj', 'Cabine de DJ', 'Backline', 'dj', 2, 0.8, 300),
+
+  I('guitarra', 'Guitarra', 'Cordas', 'guitarra', 0.4, 1),
+  I('baixo', 'Baixo', 'Cordas', 'baixo', 0.4, 1.1),
+  I('violao', 'Violão', 'Cordas', 'violao', 0.4, 1),
+  I('cavaquinho', 'Cavaquinho', 'Cordas', 'cavaquinho', 0.25, 0.6),
+  I('violino', 'Violino', 'Cordas', 'violino', 0.25, 0.6),
+  I('violoncelo', 'Violoncelo', 'Cordas', 'violoncelo', 0.5, 1.2),
+  I('contrabaixo', 'Contrabaixo acústico', 'Cordas', 'contrabaixo', 0.7, 1.8),
+  I('harpa', 'Harpa', 'Cordas', 'harpa', 1, 1),
+
+  I('piano_cauda', 'Piano de cauda', 'Teclas', 'piano-cauda', 1.5, 2.2),
+  I('piano_armario', 'Piano de armário', 'Teclas', 'piano-armario', 1.5, 0.6),
+  I('acordeon', 'Acordeon (sanfona)', 'Teclas', 'acordeon', 0.5, 0.4),
+
+  I('saxofone', 'Saxofone', 'Sopros', 'saxofone', 0.4, 0.7),
+  I('trompete', 'Trompete', 'Sopros', 'trompete', 0.25, 0.5),
+  I('trombone', 'Trombone', 'Sopros', 'trombone', 0.3, 1),
+  I('flauta', 'Flauta', 'Sopros', 'flauta', 0.5, 0.5),
+  I('clarinete', 'Clarinete', 'Sopros', 'clarinete', 0.2, 0.65),
+
+  I('cajon', 'Cajón', 'Percussão', 'cajon', 0.35, 0.5),
+  I('pandeiro', 'Pandeiro', 'Percussão', 'pandeiro', 0.3, 0.3),
+  I('surdo', 'Surdo', 'Percussão', 'surdo', 0.55, 0.55),
+  I('zabumba', 'Zabumba', 'Percussão', 'surdo', 0.5, 0.5),
+  I('triangulo', 'Triângulo', 'Percussão', 'triangulo', 0.25, 0.25),
+  I('bateria_eletronica', 'Bateria eletrônica', 'Percussão', 'bateria-eletronica', 1.5, 1.2, 50),
+  I('marimba', 'Marimba / xilofone', 'Percussão', 'marimba', 2, 0.9),
+
+  S('estante_partitura', 'Estante de partitura', 'Backline', 'box', 0.5, 0.35, 0, { icon: 'estante-partitura' }),
 
   S('mesa_foh', 'Console FOH', 'Mesas e sinal', 'console', 1.4, 0.8, 400),
   S('mesa_monitor', 'Console de monitor', 'Mesas e sinal', 'console', 1.2, 0.7, 400),

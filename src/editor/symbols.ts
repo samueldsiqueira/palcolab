@@ -116,9 +116,10 @@ const TINT: Record<string, [string, string] | undefined> = { luz: ['#fef3c7', '#
 const ICON_SCALE = 1.12;
 
 function iconSvg(item: CatalogItem): string | null {
-  const key = ICON[item.symbol];
-  if (!key) return null;
-  let svg = STAGE_ICON_SVG[key].replace('width="64" height="64"', 'width="256" height="256"');
+  const key = item.icon ?? ICON[item.symbol];
+  const base = key && STAGE_ICON_SVG[key];
+  if (!base) return null;
+  let svg = base.replace('width="64" height="64"', 'width="256" height="256"');
   const tint = TINT[item.layer];
   if (tint) svg = svg.split('#f3f4f6').join(tint[0]).split('#d1d5db').join(tint[1]);
   return svg;
@@ -143,7 +144,7 @@ export function onIconLoad(fn: () => void): () => void {
 function entryOf(item: CatalogItem): Entry | null {
   const src = iconSrc(item);
   if (!src) return null;
-  const id = `${item.symbol}|${item.layer}`;
+  const id = `${item.icon ?? item.symbol}|${item.layer}`;
   let e = entries.get(id);
   if (!e) {
     const img = new Image();
