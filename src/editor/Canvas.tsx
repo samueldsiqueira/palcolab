@@ -17,6 +17,8 @@ const api: { stage: Konva.Stage | null; w: number; h: number } = { stage: null, 
 // Telas de toque: área de clique e alças maiores.
 export const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 const HIT_PX = COARSE ? 30 : 14;
+// Ícone nunca fica menor que isto na tela, mesmo com a planta inteira à vista.
+const MIN_ICON_PX = 18;
 
 // Navegadores disparam eventos de mouse simulados logo após um toque; este relógio serve para ignorá-los.
 let touchedAt = 0;
@@ -140,7 +142,7 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
       onDragEnd={() => dragEnd(ids())}
     >
       <Shape
-        sceneFunc={(ctx) => drawItem(raw(ctx), item, w, h, 1.3 / ppm)}
+        sceneFunc={(ctx) => drawItem(raw(ctx), item, w, h, 1.3 / ppm, MIN_ICON_PX / ppm)}
         hitFunc={(ctx, shape) => { ctx.beginPath(); ctx.rect(-hitW / 2, -hitH / 2, hitW, hitH); ctx.closePath(); ctx.fillStrokeShape(shape); }}
       />
       {isText && <Text text={o.label} x={-w / 2} y={-fontSize / 2} fontSize={fontSize} fill="#0f172a" listening={false} />}

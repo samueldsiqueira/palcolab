@@ -160,10 +160,11 @@ function entryOf(item: CatalogItem): Entry | null {
 }
 
 // Desenha o item centrado na origem: ícone quando existe e já carregou, senão o símbolo geométrico.
-export function drawItem(c: Ctx, item: CatalogItem, w: number, h: number, lw: number): void {
+// `minSize` (na mesma unidade de w e h) impede o ícone de sumir quando a planta está longe.
+export function drawItem(c: Ctx, item: CatalogItem, w: number, h: number, lw: number, minSize = 0): void {
   const e = entryOf(item);
   if (e?.ok) {
-    const s = Math.max(w, h) * ICON_SCALE;
+    const s = Math.max(Math.max(w, h) * ICON_SCALE, minSize);
     c.drawImage(e.img, -s / 2, -s / 2, s, s);
     return;
   }
