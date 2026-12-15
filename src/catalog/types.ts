@@ -1,0 +1,40 @@
+import type { LayerId } from '../domain/schema';
+
+export type SymbolId =
+  | 'bar' | 'truss' | 'tower' | 'tripod' | 'hoist' | 'riser'
+  | 'ellipsoidal' | 'fresnel' | 'pc' | 'par' | 'parled' | 'flood' | 'cyc' | 'ledbar' | 'followspot'
+  | 'movingspot' | 'movingwash' | 'movingbeam' | 'strobe' | 'blinder' | 'laser' | 'fog'
+  | 'console' | 'rack' | 'box' | 'power'
+  | 'linearray' | 'sub' | 'speaker' | 'wedge' | 'iem'
+  | 'mic' | 'di' | 'drums' | 'amp' | 'keys' | 'percussion' | 'dj' | 'person'
+  | 'screen' | 'pulpit' | 'text';
+
+export interface Mode {
+  name: string;
+  channels: number;
+}
+
+export interface CatalogItem {
+  id: string;
+  name: string;
+  layer: LayerId;
+  category: string;
+  symbol: SymbolId;
+  // Pegada desenhada na planta, em metros.
+  w: number;
+  h: number;
+  powerW: number;
+  weightKg: number;
+  color?: string;
+  // Luz
+  modes?: Mode[];
+  hang?: boolean;
+  // Estrutura: vara/treliça que recebe aparelhos.
+  bar?: { length: number; maxLoadKg: number };
+  // Som: cria linha na input list ou mix de monitor ao ser colocado.
+  audio?: 'input' | 'mix';
+  mic?: string;
+  stand?: string;
+  phantom?: boolean;
+  mixKind?: string;
+}

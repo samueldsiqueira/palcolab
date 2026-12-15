@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import { STAGE_TEMPLATES, buildStage, defaultParams, stageBounds } from '../catalog/stages';
+import { CATALOG } from '../catalog/items';
+import { fitCamera, screenToWorld, worldToScreen, zoomAt } from './geometry';
+import { barLoads, patchRows, powerSummary, warnings } from './loads';
+import { autoPatch, findOverlaps } from './patch';
+import { addObject, newProject, removeObjects } from './project';
+import { addDefaultRig } from './rig';
+import { parseProject } from './schema';
+import { findBar, followBar, positionAlong, snapOnBar } from './snap';
+import { TEMPLATES } from '../templates';
+
+const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
+
+describe('geometria', () => {
+  it('converte metros para pixels e volta', () => {
+    const cam = { x: 120, y: -40, ppm: 37.5 };
+    const w = { x: 3.2, y: -7.1 };
+    const back = screenToWorld(cam, worldToScreen(cam, w));
+    close(back.x, w.x);
+    close(back.y, w.y);
+  });
+
+  it('mantém o ponto sob o cursor ao dar zoom', () => {
+    const cam = { x: 10, y: 20, ppm: 50 };
+    const cursor = { x: 300, y: 200 };
+    const before = screenToWorld(cam, cursor);
+    const after = screenToWorld(zoomAt(cam, cursor, 1.3), cursor);
+    close(after.x, before.x);
+    close(after.y, before.y);
+  });
+
+  it('enquadra os limites na tela', () => {
+    const cam = fitCamera({ minX: -5, minY: -8, maxX: 5, maxY: 2 }, 1000, 600, 50);
+    close(cam.ppm, 50);
+    close(worldToScreen(cam, { x: 0, y: -3 }).x, 500);
+    close(worldToScreen(cam, { x: 0, y: -3 }).y, 300);
+  });
+});
+
+describe('snap em vara', () => {
+  const bar = { id: 'b', x: 0, y: -4, rotation: 0, length: 8 };
+
+  it('projeta no eixo e limita às pontas', () => {
+    expect(snapOnBar(bar, { x: 1.3, y: -3.7 })).toEqual({ x: 1.3, y: -4 });
+    close(snapOnBar(bar, { x: 9, y: -4.2 }).x, 4);
+  });
+
+  it('funciona com vara rotacionada 90°', () => {
+    const v = { ...bar, rotation: 90 };
+    const s = snapOnBar(v, { x: 0.3, y: -2 });
+    close(s.x, 0);
+    close(s.y, -2);
+  });
+
+  it('encaixa no passo', () => {
+    close(snapOnBar(bar, { x: 1.3, y: -4 }, 0.5).x, 1.5);
+  });
+
+  it('acha a vara mais próxima dentro da tolerância', () => {
+    const other = { ...bar, id: 'c', y: -2 };
+    expect(findBar([bar, other], { x: 0, y: -2.2 })?.id).toBe('c');
+    expect(findBar([bar, other], { x: 0, y: 3 })).toBeNull();
+  });
+
+  it('filho acompanha translação e rotação da vara', () => {
+    const moved = followBar(bar, { ...bar, x: 2, y: -6, rotation: 90 }, { x: 3, y: -4 });
+    close(moved.x, 2);
+    close(moved.y, -3);
+    close(positionAlong(bar, { x: -4, y: -4 }), 0);
+  });
+});
+
+describe('patch DMX', () => {
+  it('endereça em sequência', () => {
+    const r = autoPatch([{ id: 'a', channels: 7, universe: 1 }, { id: 'b', channels: 16, universe: 1 }, { id: 'c', channels: 1, universe: 1 }]);
+    expect(r.map((x) => x.address)).toEqual([1, 8, 24]);
+  });
+
+  it('vira o universo ao passar de 512 sem sobrepor', () => {
+    const items = Array.from({ length: 40 }, (_, i) => ({ id: `m${i}`, channels: 24, universe: 1 }));
+    const r = autoPatch(items);
+    expect(r[21]).toMatchObject({ universe: 2, address: 1 });
+    expect(r.every((x) => x.address + 24 - 1 <= 512)).toBe(true);
+    expect(findOverlaps(r.map((x) => ({ ...x, channels: 24 })))).toEqual([]);
+  });
+
+  it('detecta sobreposição', () => {
+    const o = findOverlaps([{ id: 'a', universe: 1, address: 1, channels: 8 }, { id: 'b', universe: 1, address: 5, channels: 4 }, { id: 'c', universe: 2, address: 5, channels: 4 }]);
+    expect(o).toEqual([['a', 'b']]);
+  });
+});
+
+describe('projeto', () => {
+  it('soma potência, peso e alerta vara sobrecarregada', () => {
+    const p = newProject('italiano');
+    const bar = addObject(p, 'vara', { x: 0, y: -4 });
+    bar.maxLoadKg = 40;
+    for (let i = 0; i < 3; i++) addObject(p, 'moving_spot', { x: i - 1, y: -4 }, bar.id);
+    addObject(p, 'line_array', { x: -6, y: 0 });
+    const power = powerSummary(p);
+    expect(power.lightW).toBe(1800);
+    expect(power.soundW).toBe(4000);
+    close(power.totalAmps, 5800 / 220);
+    const [load] = barLoads(p);
+    expect(load).toMatchObject({ count: 3, weightKg: 66, over: true });
+    expect(warnings(p).some((w) => w.includes('acima do limite'))).toBe(true);
+  });
+
+  it('numera canais e ordena unidades ao longo da vara', () => {
+    const p = newProject('endstage');
+    const bar = addObject(p, 'vara', { x: 0, y: -3 });
+    const right = addObject(p, 'fresnel_1k', { x: 2, y: -3 }, bar.id);
+    const left = addObject(p, 'par64', { x: -2, y: -3 }, bar.id);
+    expect([right.light?.channel, left.light?.channel]).toEqual([1, 2]);
+    const rows = patchRows(p);
+    expect(rows.find((r) => r.id === left.id)?.unit).toBe(1);
+    expect(rows.find((r) => r.id === right.id)?.unit).toBe(2);
+  });
+
+  it('mantém input list e mapa de palco em sincronia', () => {
+    const p = newProject('endstage');
+    const mic = addObject(p, 'mic_vocal', { x: 0, y: -1 });
+    const wedge = addObject(p, 'monitor', { x: 0, y: -0.5 });
+    expect(p.inputs).toHaveLength(1);
+    expect(p.inputs[0]).toMatchObject({ ch: 1, objectId: mic.id });
+    expect(p.mixes[0]).toMatchObject({ n: 1, objectId: wedge.id });
+    expect(warnings(p)).toEqual([]);
+    removeObjects(p, [mic.id]);
+    expect(p.inputs).toHaveLength(0);
+  });
+
+  it('JSON vai e volta pelo schema', () => {
+    const p = TEMPLATES[0].build();
+    const back = parseProject(JSON.parse(JSON.stringify(p)));
+    expect(back).toEqual(p);
+    expect(() => parseProject({ ...p, version: 99 })).toThrow();
+  });
+});
+
+describe('catálogos', () => {
+  it('todo template de palco gera contorno com limites finitos', () => {
+    for (const t of STAGE_TEMPLATES) {
+      const shapes = buildStage({ templateId: t.id, params: defaultParams(t) });
+      const b = stageBounds(shapes);
+      expect(shapes.some((s) => s.kind === 'poly' && s.style === 'stage'), t.id).toBe(true);
+      expect(Number.isFinite(b.maxX - b.minX) && b.maxX > b.minX, t.id).toBe(true);
+    }
+  });
+
+  it('todo palco recebe varas padrão dentro da área desenhada', () => {
+    for (const t of STAGE_TEMPLATES) {
+      const p = newProject(t.id);
+      const n = addDefaultRig(p);
+      const b = stageBounds(buildStage(p.stage));
+      expect(n, t.id).toBeGreaterThan(0);
+      expect(p.objects, t.id).toHaveLength(n);
+      for (const o of p.objects) {
+        expect(o.length, t.id).toBeGreaterThanOrEqual(1);
+        expect(o.label, t.id).not.toBe('');
+        expect(o.x >= b.minX - 1.5 && o.x <= b.maxX + 1.5 && o.y >= b.minY - 1.5 && o.y <= b.maxY + 1.5, `${t.id}: ${o.label}`).toBe(true);
+      }
+    }
+  });
+
+  it('varas do italiano acompanham as medidas do palco', () => {
+    const p = newProject('italiano', { width: 14, depth: 12, apron: 2, wings: 3, pit: 0 });
+    addDefaultRig(p);
+    const [foh, ...stage] = p.objects;
+    expect(foh).toMatchObject({ label: 'Vara de frente (FOH)', y: 5, length: 16 });
+    expect(stage).toHaveLength(6);
+    expect(stage.at(-1)).toMatchObject({ label: 'Vara 6 (contra)', y: -11.4 });
+    const hung = addObject(p, 'fresnel_1k', { x: 0, y: stage[0].y }, stage[0].id);
+    expect(barLoads(p).find((l) => l.id === stage[0].id)?.weightKg).toBe(6);
+    expect(hung.parentId).toBe(stage[0].id);
+  });
+
+  it('ids do catálogo são únicos', () => {
+    expect(new Set(CATALOG.map((i) => i.id)).size).toBe(CATALOG.length);
+  });
+
+  it('templates de projeto são válidos e sem avisos', () => {
+    for (const t of TEMPLATES) {
+      const p = t.build();
+      expect(() => parseProject(p), t.id).not.toThrow();
+      expect(warnings(p), t.id).toEqual([]);
+    }
+  });
+});

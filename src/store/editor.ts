@@ -1,0 +1,274 @@
+import { produce } from 'immer';
+import { create } from 'zustand';
+import { catalogItem } from '../catalog/items';
+import type { Camera } from '../domain/geometry';
+import { addObject, applyAutoPatch, newProject, nextInputCh, nextMixN, removeObjects } from '../domain/project';
+import { uid, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
+import { findBar, followBar, isBar, snapOnBar, type Bar } from '../domain/snap';
+
+export type Tool = 'select' | 'measure' | 'calibrate' | 'polygon';
+
+const HISTORY_LIMIT = 100;
+
+interface EditorState {
+  project: Project;
+  past: Project[];
+  future: Project[];
+  selection: string[];
+  tool: Tool;
+  camera: Camera;
+  // Quando definido, o canvas ignora a visibilidade das camadas (usado na exportação).
+  exportLayers: LayerId[] | null;
+  gridSnap: number;
+
+  load: (p: Project) => void;
+  commit: (fn: (draft: Project) => void) => void;
+  checkpoint: () => void;
+  apply: (fn: (draft: Project) => void) => void;
+  undo: () => void;
+  redo: () => void;
+  select: (ids: string[]) => void;
+  toggleSelect: (id: string) => void;
+  setTool: (tool: Tool) => void;
+  setCamera: (camera: Camera) => void;
+  setExportLayers: (layers: LayerId[] | null) => void;
+  setGridSnap: (step: number) => void;
+}
+
+export const useEditor = create<EditorState>()((set, get) => ({
+  project: newProject('italiano'),
+  past: [],
+  future: [],
+  selection: [],
+  tool: 'select',
+  camera: { x: 400, y: 400, ppm: 40 },
+  exportLayers: null,
+  gridSnap: 0.1,
+
+  load: (p) => set({ project: p, past: [], future: [], selection: [], tool: 'select' }),
+  commit: (fn) => {
+    const { project, past } = get();
+    const next = produce(project, fn);
+    if (next !== project) set({ project: next, past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
+  },
+  checkpoint: () => {
+    const { project, past } = get();
+    if (past[past.length - 1] !== project) set({ past: [...past, project].slice(-HISTORY_LIMIT), future: [] });
+  },
+  apply: (fn) => set({ project: produce(get().project, fn) }),
+  undo: () => {
+    const { project, past, future } = get();
+    if (past.length === 0) return;
+    set({ project: past[past.length - 1], past: past.slice(0, -1), future: [project, ...future], selection: [] });
+  },
+  redo: () => {
+    const { project, past, future } = get();
+    if (future.length === 0) return;
+    set({ project: future[0], past: [...past, project], future: future.slice(1), selection: [] });
+  },
+  select: (ids) => set({ selection: ids }),
+  toggleSelect: (id) => {
+    const s = get().selection;
+    set({ selection: s.includes(id) ? s.filter((x) => x !== id) : [...s, id] });
+  },
+  setTool: (tool) => set({ tool }),
+  setCamera: (camera) => set({ camera }),
+  setExportLayers: (exportLayers) => set({ exportLayers }),
+  setGridSnap: (gridSnap) => set({ gridSnap }),
+}));
+
+const st = () => useEditor.getState();
+
+// Só em desenvolvimento: acesso ao store pelo console para depurar.
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as { __editor: typeof useEditor }).__editor = useEditor;
+
+const asBar = (o: StageObject): Bar => ({ id: o.id, x: o.x, y: o.y, rotation: o.rotation, length: o.length ?? 0 });
+const barsOf = (p: Project, exclude: Set<string>): Bar[] => p.objects.filter((o) => isBar(o) && !exclude.has(o.id)).map(asBar);
+const canHang = (o: StageObject) => !!catalogItem(o.catalogId).hang;
+const roundTo = (v: number, step: number) => (step > 0 ? Math.round(v / step) * step : v);
+
+// Prende o aparelho à vara mais próxima, ou solta se estiver longe de todas.
+function settle(p: Project, o: StageObject, exclude: Set<string>): void {
+  if (!canHang(o)) return;
+  const bar = findBar(barsOf(p, exclude), o);
+  if (bar) {
+    const s = snapOnBar(bar, o);
+    o.x = s.x;
+    o.y = s.y;
+    o.parentId = bar.id;
+  } else o.parentId = null;
+}
+
+export function dropItem(catalogId: string, at: Point): void {
+  let id = '';
+  st().commit((p) => {
+    const step = st().gridSnap;
+    const o = addObject(p, catalogId, { x: roundTo(at.x, step), y: roundTo(at.y, step) });
+    settle(p, o, new Set());
+    id = o.id;
+  });
+  if (id) st().select([id]);
+}
+
+// Translada objetos; varas levam junto os aparelhos presos nelas.
+function translate(p: Project, ids: string[], dx: number, dy: number): void {
+  const set = new Set(ids);
+  for (const o of p.objects) {
+    if (set.has(o.id) || (o.parentId && set.has(o.parentId))) {
+      o.x += dx;
+      o.y += dy;
+    }
+  }
+}
+
+export const dragBy = (ids: string[], dx: number, dy: number) => st().apply((p) => translate(p, ids, dx, dy));
+
+export function dragEnd(ids: string[]): void {
+  st().apply((p) => {
+    const set = new Set(ids);
+    const step = st().gridSnap;
+    for (const o of p.objects) {
+      if (!set.has(o.id)) continue;
+      const before = { x: o.x, y: o.y };
+      o.x = roundTo(o.x, step);
+      o.y = roundTo(o.y, step);
+      if (isBar(o)) translate(p, p.objects.filter((k) => k.parentId === o.id && !set.has(k.id)).map((k) => k.id), o.x - before.x, o.y - before.y);
+      else settle(p, o, set);
+    }
+  });
+}
+
+export function nudge(dx: number, dy: number): void {
+  const ids = st().selection;
+  if (ids.length === 0) return;
+  st().commit((p) => translate(p, ids, dx, dy));
+  dragEnd(ids);
+}
+
+export function rotateObject(id: string, rotation: number, history = true): void {
+  const fn = (p: Project) => {
+    const o = p.objects.find((x) => x.id === id);
+    if (!o) return;
+    const before = asBar(o);
+    o.rotation = ((((rotation + 180) % 360) + 360) % 360) - 180;
+    if (isBar(o)) for (const k of p.objects) if (k.parentId === id) Object.assign(k, followBar(before, asBar(o), k));
+  };
+  if (history) st().commit(fn);
+  else st().apply(fn);
+}
+
+// Arraste da alça na planta: muda comprimento e centro da vara, sem histórico (o checkpoint vem antes).
+export function resizeBar(id: string, length: number, x: number, y: number): void {
+  st().apply((p) => {
+    const o = p.objects.find((k) => k.id === id);
+    if (!o || !isBar(o)) return;
+    o.length = Math.max(0.5, Math.round(length * 100) / 100);
+    o.x = x;
+    o.y = y;
+  });
+}
+
+// Fim do arraste: aparelhos que ficaram fora da vara voltam para a ponta mais próxima.
+export function clampBarChildren(id: string): void {
+  st().apply((p) => {
+    const bar = p.objects.find((k) => k.id === id);
+    if (!bar || !isBar(bar)) return;
+    for (const k of p.objects) if (k.parentId === id) Object.assign(k, snapOnBar(asBar(bar), k));
+  });
+}
+
+export function updateObject(id: string, patch: Partial<StageObject>): void {
+  st().commit((p) => {
+    const o = p.objects.find((x) => x.id === id);
+    if (!o) return;
+    const before = asBar(o);
+    Object.assign(o, patch);
+    if (isBar(o) && (patch.length !== undefined || patch.x !== undefined || patch.y !== undefined)) {
+      for (const k of p.objects) {
+        if (k.parentId !== id) continue;
+        Object.assign(k, followBar(before, asBar(o), k));
+        Object.assign(k, snapOnBar(asBar(o), k));
+      }
+    }
+  });
+}
+
+export function updateLight(ids: string[], patch: Partial<NonNullable<StageObject['light']>>): void {
+  st().commit((p) => {
+    for (const o of p.objects) if (ids.includes(o.id) && o.light) Object.assign(o.light, patch);
+  });
+}
+
+export function deleteSelection(): void {
+  const ids = st().selection;
+  if (ids.length === 0) return;
+  st().commit((p) => removeObjects(p, ids));
+  st().select([]);
+}
+
+let clipboard: StageObject[] = [];
+
+export function copySelection(): void {
+  const { project, selection } = st();
+  const set = new Set(selection);
+  // Copiar uma vara leva os aparelhos presos nela.
+  clipboard = project.objects.filter((o) => set.has(o.id) || (o.parentId && set.has(o.parentId)));
+}
+
+export function paste(offset = 0.5): void {
+  if (clipboard.length === 0) return;
+  const ids: string[] = [];
+  st().commit((p) => {
+    const map = new Map<string, string>();
+    const sorted = [...clipboard].sort((a, b) => Number(!isBar(a)) - Number(!isBar(b)));
+    for (const src of sorted) {
+      const o = addObject(p, src.catalogId, { x: src.x + offset, y: src.y + offset });
+      map.set(src.id, o.id);
+      const light = o.light && src.light ? { ...src.light, channel: o.light.channel } : o.light;
+      Object.assign(o, { rotation: src.rotation, heightZ: src.heightZ, label: src.label, length: src.length, maxLoadKg: src.maxLoadKg, powerW: src.powerW, weightKg: src.weightKg, light });
+      o.parentId = src.parentId ? (map.get(src.parentId) ?? src.parentId) : null;
+      ids.push(o.id);
+    }
+  });
+  st().select(ids);
+}
+
+export const runAutoPatch = () => st().commit(applyAutoPatch);
+
+// Renumera canais de luz: por vara (de cima para baixo na planta) e da esquerda para a direita.
+export function renumberChannels(): void {
+  st().commit((p) => {
+    const bars = new Map(p.objects.filter(isBar).map((b) => [b.id, b]));
+    const key = (o: StageObject) => {
+      const b = o.parentId ? bars.get(o.parentId) : undefined;
+      return [b ? b.y : o.y, b ? 0 : 1, o.x] as const;
+    };
+    const lights = p.objects.filter((o) => o.light && o.light.channel != null);
+    lights.sort((a, b) => { const ka = key(a); const kb = key(b); return kb[0] - ka[0] || ka[1] - kb[1] || ka[2] - kb[2]; });
+    lights.forEach((o, i) => { o.light!.channel = i + 1; });
+  });
+}
+
+export function setLayer(id: LayerId, patch: { visible?: boolean; locked?: boolean }): void {
+  st().commit((p) => {
+    const l = p.layers.find((x) => x.id === id);
+    if (l) Object.assign(l, patch);
+  });
+  if (patch.locked || patch.visible === false) {
+    const { project, selection } = st();
+    st().select(selection.filter((sid) => project.objects.find((o) => o.id === sid)?.layerId !== id));
+  }
+}
+
+export function addInput(): void {
+  st().commit((p) => { p.inputs.push({ id: uid(), ch: nextInputCh(p), source: '', mic: '', stand: '', phantom: false, notes: '', objectId: null }); });
+}
+export function addMix(): void {
+  st().commit((p) => { p.mixes.push({ id: uid(), n: nextMixN(p), name: '', kind: 'Monitor de chão', notes: '', objectId: null }); });
+}
+export function removeInput(id: string): void {
+  st().commit((p) => { p.inputs = p.inputs.filter((i) => i.id !== id); });
+}
+export function removeMix(id: string): void {
+  st().commit((p) => { p.mixes = p.mixes.filter((i) => i.id !== id); });
+}
