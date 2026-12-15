@@ -2,7 +2,7 @@ import type { LayerId } from '../domain/schema';
 
 export type SymbolId =
   | 'bar' | 'truss' | 'tower' | 'tripod' | 'hoist' | 'riser'
-  | 'ellipsoidal' | 'fresnel' | 'pc' | 'par' | 'parled' | 'flood' | 'cyc' | 'ledbar' | 'followspot'
+  | 'ellipsoidal' | 'fresnel' | 'pc' | 'par' | 'parled' | 'flood' | 'cyc' | 'footlight' | 'ledbar' | 'followspot'
   | 'movingspot' | 'movingwash' | 'movingbeam' | 'strobe' | 'blinder' | 'laser' | 'fog'
   | 'console' | 'rack' | 'box' | 'power'
   | 'linearray' | 'sub' | 'speaker' | 'wedge' | 'iem'

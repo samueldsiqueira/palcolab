@@ -5,14 +5,14 @@ import type { LayerId } from '../domain/schema';
 import { screenToWorld } from '../domain/geometry';
 import { dropItem, useEditor } from '../store/editor';
 import { DRAG_MIME } from './Canvas';
-import { symbolDataUrl } from './symbols';
+import { iconSrc, symbolDataUrl } from './symbols';
 import { Tabs, inputCls } from './ui';
 
 const TABS: [LayerId, string][] = [['estrutura', 'Estrutura'], ['luz', 'Luz'], ['som', 'Som'], ['notas', 'Notas']];
 
 const icons = new Map<string, string>();
 const iconOf = (item: CatalogItem) => {
-  if (!icons.has(item.id)) icons.set(item.id, symbolDataUrl(item, 56));
+  if (!icons.has(item.id)) icons.set(item.id, iconSrc(item) ?? symbolDataUrl(item, 56));
   return icons.get(item.id)!;
 };
 

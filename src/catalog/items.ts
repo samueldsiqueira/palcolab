@@ -37,14 +37,14 @@ const LIGHTING: CatalogItem[] = [
   L('par56', 'PAR 56', 'Convencionais', 'par', 300, 2.5, dim, { w: 0.38, h: 0.38 }),
   L('set_light', 'Set light', 'Convencionais', 'flood', 1000, 3, dim),
   L('ciclorama', 'Ciclorama (cyc)', 'Convencionais', 'cyc', 1000, 5, dim, { w: 0.6 }),
-  L('ribalta', 'Ribalta', 'Convencionais', 'cyc', 500, 6, dim, { w: 1, hang: false }),
+  L('ribalta', 'Ribalta', 'Convencionais', 'footlight', 500, 6, dim, { w: 1, hang: false }),
   L('canhao', 'Canhão seguidor', 'Convencionais', 'followspot', 1200, 30, dim, { w: 0.5, h: 1, hang: false }),
 
   L('par_led', 'PAR LED RGBW', 'LED', 'parled', 180, 3, m(['4ch', 4], ['7ch', 7], ['8ch', 8])),
   L('cob_led', 'COB LED 200 W', 'LED', 'parled', 200, 4, m(['3ch', 3], ['6ch', 6])),
   L('barra_led', 'Barra LED 1 m', 'LED', 'ledbar', 150, 5, m(['3ch', 3], ['6ch', 6], ['12ch', 12]), { w: 1, h: 0.15 }),
   L('pixel_bar', 'Pixel bar', 'LED', 'ledbar', 120, 4, m(['12ch', 12], ['36ch', 36]), { w: 1, h: 0.15 }),
-  L('ribalta_led', 'Ribalta LED', 'LED', 'ledbar', 200, 7, m(['4ch', 4], ['16ch', 16]), { w: 1, h: 0.2, hang: false }),
+  L('ribalta_led', 'Ribalta LED', 'LED', 'footlight', 200, 7, m(['4ch', 4], ['16ch', 16]), { w: 1, h: 0.2, hang: false }),
   L('elipsoidal_led', 'Elipsoidal LED', 'LED', 'ellipsoidal', 250, 8, m(['1ch', 1], ['5ch', 5], ['9ch', 9]), { h: 0.6 }),
 
   L('moving_spot', 'Moving spot', 'Móveis', 'movingspot', 600, 22, m(['Basic 16ch', 16], ['Extended 24ch', 24]), { w: 0.55, h: 0.55 }),

@@ -4,7 +4,7 @@ import { stageTemplate } from '../catalog/stages';
 import { barLoads, equipmentSummary, patchRows, powerSummary, warnings } from '../domain/loads';
 import type { Project } from '../domain/schema';
 import { snapshot } from '../editor/Canvas';
-import { symbolDataUrl } from '../editor/symbols';
+import { symbolPng } from '../editor/symbols';
 import { download, slug } from './files';
 
 const W = 841.89; // A4 paisagem
@@ -162,7 +162,7 @@ export async function exportRiderPDF(p: Project): Promise<void> {
 
   r.newPage('Legenda e equipamentos');
   const icons = new Map<string, PDFImage>();
-  for (const e of equipment) icons.set(e.catalogId, await r.doc.embedPng(symbolDataUrl(catalogItem(e.catalogId), 48)));
+  for (const e of equipment) icons.set(e.catalogId, await r.doc.embedPng(await symbolPng(catalogItem(e.catalogId), 96)));
   const LAYER_NAME: Record<string, string> = { estrutura: 'Estrutura', luz: 'Iluminação', som: 'Som' };
   r.table('Legenda e equipamentos', ['', 'Equipamento', 'Setor', 'Qtd.', 'Potência', 'Peso'], [22, 300, 110, 50, 90, 80],
     equipment.map((e) => [{ image: icons.get(e.catalogId)! }, e.name, LAYER_NAME[e.layer] ?? e.layer, e.qty, e.powerW ? `${e.powerW} W` : '—', e.weightKg ? `${e.weightKg.toFixed(0)} kg` : '—']));

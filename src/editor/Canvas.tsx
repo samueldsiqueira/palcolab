@@ -8,7 +8,7 @@ import { boundsOf, distance, fitCamera, screenToWorld, zoomAt, type Bounds } fro
 import { badgeOf, sizeOf } from '../domain/project';
 import { LAYER_IDS, type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
 import { canResize, dragBy, dragEnd, dropItem, finishResize, resizeObject, rotateObject, useEditor } from '../store/editor';
-import { LAYER_FILL, drawSymbol } from './symbols';
+import { drawItem, onIconLoad } from './symbols';
 
 export const DRAG_MIME = 'application/x-palcolab-item';
 
@@ -140,7 +140,7 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
       onDragEnd={() => dragEnd(ids())}
     >
       <Shape
-        sceneFunc={(ctx) => drawSymbol(raw(ctx), item.symbol, w, h, item.color ?? LAYER_FILL[item.layer], 1.3 / ppm)}
+        sceneFunc={(ctx) => drawItem(raw(ctx), item, w, h, 1.3 / ppm)}
         hitFunc={(ctx, shape) => { ctx.beginPath(); ctx.rect(-hitW / 2, -hitH / 2, hitW, hitH); ctx.closePath(); ctx.fillStrokeShape(shape); }}
       />
       {isText && <Text text={o.label} x={-w / 2} y={-fontSize / 2} fontSize={fontSize} fill="#0f172a" listening={false} />}
@@ -207,6 +207,9 @@ export default function Canvas() {
     setSize({ w: el.clientWidth, h: el.clientHeight });
     return () => ro.disconnect();
   }, []);
+
+  // Ícones carregam depois do primeiro desenho; redesenha quando chegam.
+  useEffect(() => onIconLoad(() => { stageRef.current?.batchDraw(); }), []);
 
   useEffect(() => {
     api.stage = stageRef.current;

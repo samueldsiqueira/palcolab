@@ -1,3 +1,4 @@
+import { STAGE_ICON_SVG, type StageIconKey } from 'stagekit-icons';
 import type { CatalogItem, SymbolId } from '../catalog/types';
 
 type Ctx = CanvasRenderingContext2D;
@@ -57,7 +58,8 @@ export function drawSymbol(c: Ctx, symbol: SymbolId, w: number, h: number, fill:
     case 'par': box(c, -w * 0.25, y, w * 0.5, h * 0.3); circ(c, 0, h * 0.1, m * 0.4); break;
     case 'parled': circ(c, 0, 0, m / 2); for (const a of [0, 72, 144, 216, 288]) dot(c, m * 0.26 * Math.cos((a * Math.PI) / 180), m * 0.26 * Math.sin((a * Math.PI) / 180), m * 0.07); break;
     case 'flood': poly(c, [-w * 0.3, y, w * 0.3, y, w * 0.5, y + h, -w * 0.5, y + h]); break;
-    case 'cyc': poly(c, [-w * 0.4, y, w * 0.4, y, w * 0.5, y + h, -w * 0.5, y + h]); seg(c, -w * 0.45, 0, w * 0.45, 0); break;
+    case 'cyc':
+    case 'footlight': poly(c, [-w * 0.4, y, w * 0.4, y, w * 0.5, y + h, -w * 0.5, y + h]); seg(c, -w * 0.45, 0, w * 0.45, 0); break;
     case 'ledbar': { box(c, x, y, w, h); const n = 8; for (let i = 0; i < n; i++) dot(c, x + (w * (i + 0.5)) / n, 0, Math.min(h * 0.28, w / n / 3)); break; }
     case 'followspot': box(c, -w * 0.3, y, w * 0.6, h); circ(c, 0, y + h * 0.25, w * 0.5, false); break;
     case 'movingspot': box(c, x, y, w, h); circ(c, 0, 0, m * 0.36); dot(c, 0, 0, m * 0.16); break;
@@ -91,6 +93,89 @@ export function drawSymbol(c: Ctx, symbol: SymbolId, w: number, h: number, fill:
   c.restore();
 }
 
+// ---------- Ícones desenhados (stagekit-icons) ----------
+
+// Símbolos sem entrada aqui têm tamanho variável (vara, treliça, praticável, painel) e seguem geométricos.
+const ICON: Partial<Record<SymbolId, StageIconKey>> = {
+  tripod: 'tripe', hoist: 'talha',
+  ellipsoidal: 'elipsoidal', fresnel: 'fresnel', pc: 'pc', par: 'par-64', parled: 'par-led', flood: 'set-light',
+  cyc: 'ciclorama', footlight: 'ribalta', ledbar: 'barra-led', followspot: 'canhao',
+  movingspot: 'moving-spot', movingwash: 'moving-wash', movingbeam: 'moving-beam',
+  strobe: 'strobo', blinder: 'mini-brut', laser: 'laser', fog: 'maquina-fumaca',
+  console: 'mesa-luz', rack: 'dimmer', box: 'caixa-sinal', power: 'ponto-energia',
+  linearray: 'line-array', sub: 'subwoofer', speaker: 'caixa-pa', wedge: 'monitor', iem: 'in-ear',
+  mic: 'microfone', di: 'direct-box', drums: 'bateria', amp: 'amplificador', keys: 'teclado',
+  percussion: 'percussao', dj: 'cabine-dj', person: 'musico', pulpit: 'pulpito',
+};
+
+// Os cinzas claros do ícone viram a cor da camada: som azul, apoio de luz amarelo, estrutura cinza.
+// Refletores já vêm em vermelho e não usam esses cinzas.
+const TINT: Record<string, [string, string] | undefined> = { luz: ['#fef3c7', '#fde68a'], som: ['#dbeafe', '#bfdbfe'] };
+
+// O ícone ocupa um quadrado um pouco maior que o lado longo da pegada, para compensar a margem do desenho.
+const ICON_SCALE = 1.12;
+
+function iconSvg(item: CatalogItem): string | null {
+  const key = ICON[item.symbol];
+  if (!key) return null;
+  let svg = STAGE_ICON_SVG[key].replace('width="64" height="64"', 'width="256" height="256"');
+  const tint = TINT[item.layer];
+  if (tint) svg = svg.split('#f3f4f6').join(tint[0]).split('#d1d5db').join(tint[1]);
+  return svg;
+}
+
+// Endereço do ícone para <img>; null quando o item usa símbolo geométrico.
+export function iconSrc(item: CatalogItem): string | null {
+  const svg = iconSvg(item);
+  return svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null;
+}
+
+interface Entry { img: HTMLImageElement; ok: boolean; done: Promise<void> }
+const entries = new Map<string, Entry>();
+const listeners = new Set<() => void>();
+
+// Avisa quando um ícone termina de carregar, para a planta redesenhar.
+export function onIconLoad(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+
+function entryOf(item: CatalogItem): Entry | null {
+  const src = iconSrc(item);
+  if (!src) return null;
+  const id = `${item.symbol}|${item.layer}`;
+  let e = entries.get(id);
+  if (!e) {
+    const img = new Image();
+    const created: Entry = { img, ok: false, done: Promise.resolve() };
+    created.done = new Promise<void>((resolve) => {
+      img.onload = () => { created.ok = true; resolve(); listeners.forEach((fn) => fn()); };
+      img.onerror = () => resolve();
+    });
+    img.src = src;
+    entries.set(id, created);
+    e = created;
+  }
+  return e;
+}
+
+// Desenha o item centrado na origem: ícone quando existe e já carregou, senão o símbolo geométrico.
+export function drawItem(c: Ctx, item: CatalogItem, w: number, h: number, lw: number): void {
+  const e = entryOf(item);
+  if (e?.ok) {
+    const s = Math.max(w, h) * ICON_SCALE;
+    c.drawImage(e.img, -s / 2, -s / 2, s, s);
+    return;
+  }
+  drawSymbol(c, item.symbol, w, h, item.color ?? LAYER_FILL[item.layer], lw);
+}
+
+// Miniatura PNG com o ícone já carregado, para o PDF.
+export async function symbolPng(item: CatalogItem, px = 64): Promise<string> {
+  await entryOf(item)?.done;
+  return symbolDataUrl(item, px);
+}
+
 // Miniatura do símbolo para biblioteca, legenda e PDF.
 export function symbolDataUrl(item: CatalogItem, px = 64): string {
   const canvas = document.createElement('canvas');
@@ -101,7 +186,7 @@ export function symbolDataUrl(item: CatalogItem, px = 64): string {
   const w = Math.max(item.w * scale, px * 0.08);
   const h = Math.max(item.h * scale, px * 0.08);
   c.translate(px / 2, px / 2);
-  drawSymbol(c, item.symbol, w, h, item.color ?? LAYER_FILL[item.layer], px / 32);
+  drawItem(c, item, w, h, px / 32);
   if (item.symbol === 'text') { c.fillStyle = '#0f172a'; c.font = `700 ${px * 0.6}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('T', 0, 0); }
   return canvas.toDataURL('image/png');
 }
