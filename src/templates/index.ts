@@ -122,7 +122,7 @@ function festival(): Project {
   for (const x of [-7, -3.5, 3.5, 7]) place(p, 'moving_beam', x, -11.5).light!.purpose = 'Chão';
   place(p, 'haze', -9, -12.5);
   place(p, 'haze', 9, -12.5);
-  place(p, 'telao', 0, -13.6);
+  Object.assign(place(p, 'telao', 0, -13.6, 0, 'Painel de fundo'), { w: 12, tall: 5 });
 
   for (const sx of [-1, 1]) {
     place(p, 'line_array', sx * 12, -1.5, 0, 'Main');

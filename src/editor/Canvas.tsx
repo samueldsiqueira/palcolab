@@ -5,9 +5,9 @@ import { catalogItem } from '../catalog/items';
 import { buildStage, stageBounds, type ShapeStyle, type StageShape } from '../catalog/stages';
 import type { CatalogItem } from '../catalog/types';
 import { boundsOf, distance, fitCamera, screenToWorld, zoomAt, type Bounds } from '../domain/geometry';
-import { badgeOf } from '../domain/project';
+import { badgeOf, sizeOf } from '../domain/project';
 import { LAYER_IDS, type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
-import { clampBarChildren, dragBy, dragEnd, dropItem, resizeBar, rotateObject, useEditor } from '../store/editor';
+import { canResize, dragBy, dragEnd, dropItem, finishResize, resizeObject, rotateObject, useEditor } from '../store/editor';
 import { LAYER_FILL, drawSymbol } from './symbols';
 
 export const DRAG_MIME = 'application/x-palcolab-item';
@@ -21,7 +21,8 @@ export function contentBounds(p: Project): Bounds {
   const b = stageBounds(buildStage(p.stage));
   const pts: Point[] = [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }];
   for (const o of p.objects) {
-    const r = Math.max(o.length ?? catalogItem(o.catalogId).w, catalogItem(o.catalogId).h) / 2;
+    const size = sizeOf(o);
+    const r = Math.max(size.w, size.h) / 2;
     pts.push({ x: o.x - r, y: o.y - r }, { x: o.x + r, y: o.y + r });
   }
   return boundsOf(pts);
@@ -98,8 +99,9 @@ interface ObjProps { o: StageObject; item: CatalogItem; selected: boolean; inter
 const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: ObjProps) {
   const isText = item.symbol === 'text';
   const fontSize = 0.35;
-  const w = isText ? Math.max(0.6, o.label.length * fontSize * 0.58) : (o.length ?? item.w);
-  const h = item.h;
+  const own = sizeOf(o);
+  const w = isText ? Math.max(0.6, o.label.length * fontSize * 0.58) : own.w;
+  const h = own.h;
   const hitW = Math.max(w, 14 / ppm);
   const hitH = Math.max(h, 14 / ppm);
   const ids = () => {
@@ -141,7 +143,9 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
 function Overlay({ o, item, badge, ppm }: { o: StageObject; item: CatalogItem; badge: string; ppm: number }) {
   if (item.symbol === 'text') return null;
   const bar = o.length !== undefined;
-  const reach = bar ? 0.2 : Math.min(0.5, Math.max(item.w, item.h) / 2);
+  const own = sizeOf(o);
+  // Itens largos e finos (painel, praticável) levam o rótulo logo abaixo da profundidade, como as varas.
+  const reach = bar ? 0.2 : item.resize ? own.h / 2 : Math.min(0.5, Math.max(own.w, own.h) / 2);
   // Tamanho em metros, limitado em pixels para não poluir de longe nem crescer demais de perto.
   const r = Math.min(Math.max(0.15, 6 / ppm), 11 / ppm);
   const fs = Math.min(Math.max(0.2, 10 / ppm), 15 / ppm);
@@ -344,7 +348,10 @@ export default function Canvas() {
     }
   };
 
-  const barSelected = selection.length === 1 && project.objects.find((o) => o.id === selection[0])?.length !== undefined;
+  const single = selection.length === 1 ? project.objects.find((o) => o.id === selection[0]) : undefined;
+  const resizable = !!single && canResize(single);
+  // Varas e painéis só mudam na largura; praticáveis também na profundidade.
+  const anchors = !resizable ? [] : single && catalogItem(single.catalogId).resize === 'wh' ? ['middle-left', 'middle-right', 'top-center', 'bottom-center'] : ['middle-left', 'middle-right'];
   const end = measure ? (measure.b ?? cursor) : null;
   const interactiveTool = tool === 'select' && !space && !exportLayers;
   const barPx = [0.5, 1, 2, 5, 10, 20, 50].find((m) => m * cam.ppm >= 60) ?? 50;
@@ -375,8 +382,8 @@ export default function Canvas() {
           </Group>
           <Transformer
             ref={trRef}
-            resizeEnabled={barSelected}
-            enabledAnchors={barSelected ? ['middle-left', 'middle-right'] : []}
+            resizeEnabled={resizable}
+            enabledAnchors={anchors}
             borderEnabled={false}
             rotationSnaps={[0, 45, 90, 135, 180, -45, -90, -135, -180]}
             rotationSnapTolerance={4}
@@ -386,15 +393,16 @@ export default function Canvas() {
             onTransform={(e) => {
               const node = e.target;
               const sx = node.scaleX();
-              if (Math.abs(sx - 1) > 1e-6) {
-                // Alça lateral: converte a escala em comprimento e zera a escala do nó.
-                const bar = useEditor.getState().project.objects.find((o) => o.id === node.id());
+              const sy = node.scaleY();
+              if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) {
+                // Alça de tamanho: converte a escala em metros e zera a escala do nó.
+                const o = useEditor.getState().project.objects.find((k) => k.id === node.id());
                 node.scaleX(1);
                 node.scaleY(1);
-                if (bar?.length !== undefined) resizeBar(bar.id, bar.length * Math.abs(sx), node.x(), node.y());
+                if (o) { const size = sizeOf(o); resizeObject(o.id, size.w * Math.abs(sx), size.h * Math.abs(sy), node.x(), node.y()); }
               } else rotateObject(node.id(), node.rotation(), false);
             }}
-            onTransformEnd={(e) => clampBarChildren(e.target.id())}
+            onTransformEnd={(e) => finishResize(e.target.id())}
           />
         </Layer>
       </Stage>

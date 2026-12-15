@@ -4,7 +4,7 @@ import { CATALOG } from '../catalog/items';
 import { fitCamera, screenToWorld, worldToScreen, zoomAt } from './geometry';
 import { barLoads, patchRows, powerSummary, warnings } from './loads';
 import { autoPatch, findOverlaps } from './patch';
-import { addObject, newProject, removeObjects } from './project';
+import { addObject, faceAreaOf, newProject, powerOf, removeObjects, sizeOf, weightOf } from './project';
 import { addDefaultRig } from './rig';
 import { parseProject } from './schema';
 import { findBar, followBar, positionAlong, snapOnBar } from './snap';
@@ -105,6 +105,26 @@ describe('projeto', () => {
     const [load] = barLoads(p);
     expect(load).toMatchObject({ count: 3, weightKg: 66, over: true });
     expect(warnings(p).some((w) => w.includes('acima do limite'))).toBe(true);
+  });
+
+  it('painel de LED calcula potência e peso pela área da face', () => {
+    const p = newProject('endstage');
+    const led = addObject(p, 'telao', { x: 0, y: -5 });
+    expect(sizeOf(led)).toEqual({ w: 4, h: 0.15 });
+    expect(faceAreaOf(led)).toBe(10);
+    expect([powerOf(led), weightOf(led)]).toEqual([3000, 300]);
+    led.w = 8;
+    led.tall = 4.5;
+    expect(faceAreaOf(led)).toBe(36);
+    expect([powerOf(led), weightOf(led)]).toEqual([10800, 1080]);
+    expect(powerSummary(p).otherW).toBe(10800);
+    led.powerW = 9000;
+    expect(powerOf(led)).toBe(9000);
+    const riser = addObject(p, 'praticavel_2x1', { x: 0, y: -2 });
+    riser.w = 4;
+    riser.h = 3;
+    expect(sizeOf(riser)).toEqual({ w: 4, h: 3 });
+    expect(() => parseProject(JSON.parse(JSON.stringify(p)))).not.toThrow();
   });
 
   it('numera canais e ordena unidades ao longo da vara', () => {

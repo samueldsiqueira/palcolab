@@ -157,23 +157,38 @@ export function rotateObject(id: string, rotation: number, history = true): void
   else st().apply(fn);
 }
 
-// Arraste da alça na planta: muda comprimento e centro da vara, sem histórico (o checkpoint vem antes).
-export function resizeBar(id: string, length: number, x: number, y: number): void {
+export const canResize = (o: StageObject): boolean => isBar(o) || !!catalogItem(o.catalogId).resize;
+
+// Arraste da alça na planta: muda tamanho e centro, sem histórico (o checkpoint vem antes).
+// Varas mudam o comprimento; painéis e praticáveis mudam largura e, se permitido, profundidade.
+export function resizeObject(id: string, w: number, h: number, x: number, y: number): void {
   st().apply((p) => {
     const o = p.objects.find((k) => k.id === id);
-    if (!o || !isBar(o)) return;
-    o.length = Math.max(0.5, Math.round(length * 100) / 100);
+    if (!o) return;
+    const item = catalogItem(o.catalogId);
+    const r = (v: number) => Math.max(0.1, Math.round(v * 100) / 100);
+    if (isBar(o)) o.length = Math.max(0.5, r(w));
+    else if (item.resize) {
+      o.w = r(w);
+      if (item.resize === 'wh') o.h = r(h);
+    } else return;
     o.x = x;
     o.y = y;
   });
 }
 
-// Fim do arraste: aparelhos que ficaram fora da vara voltam para a ponta mais próxima.
-export function clampBarChildren(id: string): void {
+// Fim do arraste: encaixa no módulo do item (ex.: gabinete de LED de 0,5 m) e
+// devolve para a vara os aparelhos que ficaram fora dela.
+export function finishResize(id: string): void {
   st().apply((p) => {
-    const bar = p.objects.find((k) => k.id === id);
-    if (!bar || !isBar(bar)) return;
-    for (const k of p.objects) if (k.parentId === id) Object.assign(k, snapOnBar(asBar(bar), k));
+    const o = p.objects.find((k) => k.id === id);
+    if (!o) return;
+    const step = catalogItem(o.catalogId).step ?? 0;
+    if (step > 0) {
+      if (o.w !== undefined) o.w = Math.max(step, Math.round(o.w / step) * step);
+      if (o.h !== undefined) o.h = Math.max(step, Math.round(o.h / step) * step);
+    }
+    if (isBar(o)) for (const k of p.objects) if (k.parentId === id) Object.assign(k, snapOnBar(asBar(o), k));
   });
 }
 
@@ -225,7 +240,7 @@ export function paste(offset = 0.5): void {
       const o = addObject(p, src.catalogId, { x: src.x + offset, y: src.y + offset });
       map.set(src.id, o.id);
       const light = o.light && src.light ? { ...src.light, channel: o.light.channel } : o.light;
-      Object.assign(o, { rotation: src.rotation, heightZ: src.heightZ, label: src.label, length: src.length, maxLoadKg: src.maxLoadKg, powerW: src.powerW, weightKg: src.weightKg, light });
+      Object.assign(o, { rotation: src.rotation, heightZ: src.heightZ, label: src.label, length: src.length, maxLoadKg: src.maxLoadKg, w: src.w, h: src.h, tall: src.tall, powerW: src.powerW, weightKg: src.weightKg, light });
       o.parentId = src.parentId ? (map.get(src.parentId) ?? src.parentId) : null;
       ids.push(o.id);
     }

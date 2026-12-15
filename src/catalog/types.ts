@@ -26,6 +26,12 @@ export interface CatalogItem {
   powerW: number;
   weightKg: number;
   color?: string;
+  // Tamanho variável: 'w' só largura, 'wh' largura e profundidade. `step` é o módulo de encaixe em metros.
+  resize?: 'w' | 'wh';
+  step?: number;
+  // Painel vertical: altura padrão em metros; potência e peso passam a valer por m² de face (largura × altura).
+  tall?: number;
+  perM2?: { powerW: number; weightKg: number };
   // Luz
   modes?: Mode[];
   hang?: boolean;

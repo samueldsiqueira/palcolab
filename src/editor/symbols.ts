@@ -84,7 +84,7 @@ export function drawSymbol(c: Ctx, symbol: SymbolId, w: number, h: number, fill:
     case 'percussion': circ(c, -w * 0.22, 0, m * 0.3); circ(c, w * 0.22, 0, m * 0.36); break;
     case 'dj': box(c, x, y, w, h); circ(c, -w * 0.28, 0, m * 0.32, false); circ(c, w * 0.28, 0, m * 0.32, false); break;
     case 'person': c.beginPath(); c.ellipse(0, 0, w / 2, h * 0.28, 0, 0, Math.PI * 2); c.fill(); c.stroke(); circ(c, 0, 0, m * 0.22); break;
-    case 'screen': c.fillStyle = '#1e3a8a'; box(c, x, -Math.max(h, lw * 4) / 2, w, Math.max(h, lw * 4)); break;
+    case 'screen': box(c, x, -Math.max(h, lw * 4) / 2, w, Math.max(h, lw * 4)); break;
     case 'pulpit': poly(c, [-w * 0.5, y, w * 0.5, y, w * 0.35, y + h, -w * 0.35, y + h]); break;
     case 'text': break;
   }

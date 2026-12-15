@@ -48,6 +48,10 @@ export const ObjectSchema = z.object({
   // Estrutura: comprimento em metros e carga máxima em kg.
   length: z.number().optional(),
   maxLoadKg: z.number().optional(),
+  // Itens de tamanho variável (painel de LED, praticável): pegada na planta e altura vertical, em metros.
+  w: z.number().optional(),
+  h: z.number().optional(),
+  tall: z.number().optional(),
   light: LightDataSchema.optional(),
   // Sobrescreve valores do catálogo quando o equipamento real difere.
   powerW: z.number().optional(),

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { catalogItem } from '../catalog/items';
 import { STAGE_TEMPLATES, defaultParams, stageTemplate } from '../catalog/stages';
 import { barName } from '../domain/loads';
+import { faceAreaOf, powerOf, sizeOf, weightOf } from '../domain/project';
 import { addDefaultRig } from '../domain/rig';
 import type { Meta, Project, StageObject } from '../domain/schema';
 import { readBackground } from '../export/files';
@@ -62,6 +63,8 @@ function Props() {
   const parent = o.parentId ? project.objects.find((x) => x.id === o.parentId) : undefined;
   const input = project.inputs.find((i) => i.objectId === o.id);
   const mix = project.mixes.find((m) => m.objectId === o.id);
+  const size = sizeOf(o);
+  const step = item.step ?? 0.1;
   return (
     <div className="space-y-3 p-3">
       <div>
@@ -80,13 +83,32 @@ function Props() {
             <Field label="Carga máx. (kg)"><NumInput value={o.maxLoadKg ?? 0} min={0} step={10} onCommit={(v) => updateObject(o.id, { maxLoadKg: v })} /></Field>
           </>
         )}
+        {item.resize && (
+          <>
+            <Field label="Largura (m)"><NumInput value={size.w} min={step} step={step} onCommit={(v) => updateObject(o.id, { w: v })} /></Field>
+            {item.resize === 'wh' && <Field label="Profundidade (m)"><NumInput value={size.h} min={step} step={step} onCommit={(v) => updateObject(o.id, { h: v })} /></Field>}
+            {item.tall !== undefined && <Field label="Altura do painel (m)"><NumInput value={o.tall ?? item.tall} min={step} step={step} onCommit={(v) => updateObject(o.id, { tall: v })} /></Field>}
+          </>
+        )}
         {item.symbol !== 'text' && o.length === undefined && (
           <>
-            <Field label="Potência (W)"><NumInput value={o.powerW ?? item.powerW} min={0} step={10} onCommit={(v) => updateObject(o.id, { powerW: v })} /></Field>
-            <Field label="Peso (kg)"><NumInput value={o.weightKg ?? item.weightKg} min={0} step={0.5} onCommit={(v) => updateObject(o.id, { weightKg: v })} /></Field>
+            <Field label="Potência (W)"><NumInput value={powerOf(o)} min={0} step={10} onCommit={(v) => updateObject(o.id, { powerW: v })} /></Field>
+            <Field label="Peso (kg)"><NumInput value={weightOf(o)} min={0} step={0.5} onCommit={(v) => updateObject(o.id, { weightKg: v })} /></Field>
           </>
         )}
       </div>
+      {item.tall !== undefined && (
+        <div className="rounded bg-slate-900/60 p-2 text-[11px] leading-snug text-slate-300">
+          <p>Face: {size.w.toFixed(2)} × {(o.tall ?? item.tall).toFixed(2)} m = {faceAreaOf(o).toFixed(2)} m²</p>
+          {item.perM2 && (
+            <>
+              <p>Gabinetes de 0,5 m: {Math.round(size.w / 0.5)} × {Math.round((o.tall ?? item.tall) / 0.5)} = {Math.round(size.w / 0.5) * Math.round((o.tall ?? item.tall) / 0.5)}</p>
+              <p className="text-slate-400">Estimativa: {item.perM2.powerW} W/m² e {item.perM2.weightKg} kg/m². Conferir com o fornecedor.</p>
+              {(o.powerW !== undefined || o.weightKg !== undefined) && <button className={`${btnCls} mt-1`} onClick={() => updateObject(o.id, { powerW: undefined, weightKg: undefined })}>Recalcular pela área</button>}
+            </>
+          )}
+        </div>
+      )}
       {o.light && <><hr className="border-slate-700" /><LightFields ids={[o.id]} o={o} /></>}
       {input && (
         <>

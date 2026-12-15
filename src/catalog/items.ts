@@ -11,10 +11,12 @@ const STRUCTURE: CatalogItem[] = [
   { id: 'torre', name: 'Torre ground support', layer: 'estrutura', category: 'Apoios', symbol: 'tower', w: 0.6, h: 0.6, powerW: 0, weightKg: 0 },
   { id: 'tripe', name: 'Tripé / T de luz', layer: 'estrutura', category: 'Apoios', symbol: 'tripod', w: 0.6, h: 0.6, powerW: 0, weightKg: 0 },
   { id: 'talha', name: 'Talha (1 t)', layer: 'estrutura', category: 'Apoios', symbol: 'hoist', w: 0.4, h: 0.4, powerW: 750, weightKg: 0 },
-  { id: 'praticavel_2x1', name: 'Praticável 2×1 m', layer: 'estrutura', category: 'Praticáveis', symbol: 'riser', w: 2, h: 1, powerW: 0, weightKg: 0 },
-  { id: 'praticavel_1x1', name: 'Praticável 1×1 m', layer: 'estrutura', category: 'Praticáveis', symbol: 'riser', w: 1, h: 1, powerW: 0, weightKg: 0 },
-  { id: 'praticavel_2x05', name: 'Praticável 2×0,5 m', layer: 'estrutura', category: 'Praticáveis', symbol: 'riser', w: 2, h: 0.5, powerW: 0, weightKg: 0 },
-  { id: 'telao', name: 'Telão / painel LED', layer: 'estrutura', category: 'Cenografia', symbol: 'screen', w: 4, h: 0.15, powerW: 1200, weightKg: 0 },
+  { id: 'praticavel_2x1', name: 'Praticável 2×1 m', layer: 'estrutura', category: 'Praticáveis', symbol: 'riser', w: 2, h: 1, powerW: 0, weightKg: 0, resize: 'wh', step: 0.5 },
+  { id: 'praticavel_1x1', name: 'Praticável 1×1 m', layer: 'estrutura', category: 'Praticáveis', symbol: 'riser', w: 1, h: 1, powerW: 0, weightKg: 0, resize: 'wh', step: 0.5 },
+  { id: 'praticavel_2x05', name: 'Praticável 2×0,5 m', layer: 'estrutura', category: 'Praticáveis', symbol: 'riser', w: 2, h: 0.5, powerW: 0, weightKg: 0, resize: 'wh', step: 0.5 },
+  // Painel de LED: gabinetes de 0,5 × 0,5 m. Consumo médio e peso por m² são valores típicos; conferir com o fornecedor.
+  { id: 'telao', name: 'Painel de LED', layer: 'estrutura', category: 'Cenografia', symbol: 'screen', w: 4, h: 0.15, powerW: 0, weightKg: 0, resize: 'w', step: 0.5, tall: 2.5, perM2: { powerW: 300, weightKg: 30 }, color: '#1e3a8a' },
+  { id: 'tela_projecao', name: 'Tela de projeção', layer: 'estrutura', category: 'Cenografia', symbol: 'screen', w: 4, h: 0.08, powerW: 0, weightKg: 0, resize: 'w', step: 0.1, tall: 2.25, color: '#94a3b8' },
   { id: 'pulpito', name: 'Púlpito', layer: 'estrutura', category: 'Cenografia', symbol: 'pulpit', w: 0.7, h: 0.5, powerW: 0, weightKg: 0 },
 ];
 

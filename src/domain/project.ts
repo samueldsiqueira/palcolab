@@ -42,6 +42,7 @@ export function addObject(p: Project, catalogId: string, at: Point, parentId: st
     obj.length = item.bar.length;
     obj.maxLoadKg = item.bar.maxLoadKg;
   }
+  if (item.tall) obj.tall = item.tall;
   if (item.layer === 'luz') {
     const hasDmx = (item.modes?.length ?? 0) > 0;
     obj.light = { channel: hasDmx ? nextChannel(p) : null, purpose: '', color: '', gobo: '', mode: 0, universe: 1, address: 1, circuit: '' };
@@ -69,8 +70,27 @@ export const channelsOf = (o: StageObject): number => {
   const modes = catalogItem(o.catalogId).modes ?? [];
   return modes[o.light?.mode ?? 0]?.channels ?? 0;
 };
-export const powerOf = (o: StageObject): number => o.powerW ?? catalogItem(o.catalogId).powerW;
-export const weightOf = (o: StageObject): number => o.weightKg ?? catalogItem(o.catalogId).weightKg;
+// Pegada na planta: comprimento da vara ou tamanho próprio do objeto, senão o do catálogo.
+export function sizeOf(o: StageObject): { w: number; h: number } {
+  const item = catalogItem(o.catalogId);
+  return { w: o.length ?? o.w ?? item.w, h: o.h ?? item.h };
+}
+
+// Área da face de um painel vertical (largura × altura), em m². Zero para os demais itens.
+export function faceAreaOf(o: StageObject): number {
+  const item = catalogItem(o.catalogId);
+  return item.tall ? sizeOf(o).w * (o.tall ?? item.tall) : 0;
+}
+
+export function powerOf(o: StageObject): number {
+  const item = catalogItem(o.catalogId);
+  return o.powerW ?? (item.perM2 ? Math.round(item.perM2.powerW * faceAreaOf(o)) : item.powerW);
+}
+
+export function weightOf(o: StageObject): number {
+  const item = catalogItem(o.catalogId);
+  return o.weightKg ?? (item.perM2 ? Math.round(item.perM2.weightKg * faceAreaOf(o)) : item.weightKg);
+}
 export const nameOf = (o: StageObject): string => catalogItem(o.catalogId).name;
 
 // Reendereça todos os aparelhos DMX na ordem dos canais.
