@@ -8,6 +8,7 @@ import { loadLast, saveProject, startAutosave } from '../store/persistence';
 import BottomPanel from './BottomPanel';
 import Canvas, { fitView } from './Canvas';
 import Inspector from './Inspector';
+import { InstallButton } from './install';
 import Library from './Library';
 import NewProjectDialog from './NewProjectDialog';
 import { TextInput, btnCls, primaryCls, useMedia } from './ui';
@@ -49,6 +50,7 @@ function TopBar({ onNew, savedAt, wide }: { onNew: () => void; savedAt: number |
       <button className={item} onClick={() => { setMenu(false); onNew(); }}>Novo / Abrir</button>
       <button className={item} onClick={() => { setMenu(false); file.current?.click(); }}>Importar JSON</button>
       <button className={item} onClick={() => { setMenu(false); exportJSON(project()); }}>Salvar JSON</button>
+      <InstallButton className={item} onDone={() => setMenu(false)} />
       <button className={item} disabled={!!busy} onClick={() => run('Exportar PNG', () => exportPNG(project()))}>{wide ? 'PNG' : 'Exportar PNG'}</button>
       <button className={wide ? primaryCls : `${item} font-semibold text-amber-300`} disabled={!!busy} onClick={() => run('Gerar rider', () => exportRiderPDF(project()))}>{busy === 'Gerar rider' ? 'Gerando…' : 'Rider PDF'}</button>
     </>
