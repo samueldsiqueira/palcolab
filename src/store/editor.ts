@@ -20,6 +20,9 @@ interface EditorState {
   // Quando definido, o canvas ignora a visibilidade das camadas (usado na exportação).
   exportLayers: LayerId[] | null;
   gridSnap: number;
+  // Seleção múltipla por toque: cada toque em um item entra ou sai da seleção (equivale ao Shift).
+  multi: boolean;
+  setMulti: (multi: boolean) => void;
 
   load: (p: Project) => void;
   commit: (fn: (draft: Project) => void) => void;
@@ -44,6 +47,8 @@ export const useEditor = create<EditorState>()((set, get) => ({
   camera: { x: 400, y: 400, ppm: 40 },
   exportLayers: null,
   gridSnap: 0.1,
+  multi: false,
+  setMulti: (multi) => set({ multi }),
 
   load: (p) => set({ project: p, past: [], future: [], selection: [], tool: 'select' }),
   commit: (fn) => {

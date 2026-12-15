@@ -26,7 +26,7 @@ const detail = (i: CatalogItem): string => {
   return parts.join(' • ');
 };
 
-export default function Library() {
+export default function Library({ onInserted }: { onInserted?: () => void }) {
   const [tab, setTab] = useState<LayerId>('luz');
   const [query, setQuery] = useState('');
 
@@ -43,6 +43,7 @@ export default function Library() {
     const el = document.querySelector('[data-canvas]') as HTMLElement | null;
     const cam = useEditor.getState().camera;
     dropItem(id, screenToWorld(cam, { x: (el?.clientWidth ?? 800) / 2, y: (el?.clientHeight ?? 600) / 2 }));
+    onInserted?.();
   };
 
   return (
@@ -63,7 +64,7 @@ export default function Library() {
                 onDragStart={(e) => { e.dataTransfer.setData(DRAG_MIME, i.id); e.dataTransfer.effectAllowed = 'copy'; }}
                 onClick={() => addAtCenter(i.id)}
                 title="Arraste para a planta ou clique para inserir no centro"
-                className="flex w-full cursor-grab items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-slate-700"
+                className="flex w-full cursor-grab items-center gap-2 rounded px-1.5 py-1 text-left hover:bg-slate-700 pointer-coarse:py-2"
               >
                 <img src={iconOf(i)} alt="" className="h-7 w-7 shrink-0 rounded bg-slate-100" draggable={false} />
                 <span className="min-w-0">

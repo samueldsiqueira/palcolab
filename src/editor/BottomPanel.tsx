@@ -16,7 +16,7 @@ const select = (id: string | null) => id && useEditor.getState().select([id]);
 
 function Table({ head, children }: { head: string[]; children: ReactNode }) {
   return (
-    <table className="w-full border-collapse">
+    <table className="w-full min-w-[640px] border-collapse lg:min-w-0">
       <thead><tr>{head.map((h, i) => <th key={i} className={th}>{h}</th>)}</tr></thead>
       <tbody>{children}</tbody>
     </table>
@@ -97,8 +97,8 @@ function Loads({ project }: { project: Project }) {
     </div>
   );
   return (
-    <div className="grid grid-cols-[auto_1fr_1fr] gap-4 p-3">
-      <div className="grid w-64 grid-cols-2 content-start gap-2">
+    <div className="grid grid-cols-1 gap-4 p-3 lg:grid-cols-[auto_1fr_1fr]">
+      <div className="grid grid-cols-2 content-start gap-2 lg:w-64">
         {stat('Total', power.totalW)}{stat('Iluminação', power.lightW)}{stat('Som', power.soundW)}{stat('Outros', power.otherW)}
       </div>
       <div>
@@ -122,15 +122,17 @@ function Loads({ project }: { project: Project }) {
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="p-4 text-xs text-slate-400">{children}</p>;
 
-export default function BottomPanel() {
+// `sheet`: usado como folha em telas estreitas — ocupa o contêiner inteiro e não recolhe.
+export default function BottomPanel({ sheet = false }: { sheet?: boolean }) {
   const project = useEditor((s) => s.project);
   const [tab, setTab] = useState<Tab>('patch');
-  const [open, setOpen] = useState(true);
+  const [expanded, setOpen] = useState(true);
+  const open = sheet || expanded;
   const warn = useMemo(() => warnings(project), [project]);
   const tabs: [Tab, string][] = [['patch', 'Patch DMX'], ['inputs', `Input list (${project.inputs.length})`], ['mixes', `Monitores (${project.mixes.length})`], ['loads', 'Cargas'], ['warn', `Avisos (${warn.length})`]];
   return (
-    <section className="flex shrink-0 flex-col border-t border-slate-700 bg-slate-800" style={{ height: open ? 230 : 34 }}>
-      <div className="flex h-[34px] shrink-0 items-center border-b border-slate-700 pr-2">
+    <section className="flex shrink-0 flex-col border-t border-slate-700 bg-slate-800" style={{ height: sheet ? '100%' : open ? 230 : 34 }}>
+      <div className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-slate-700 pr-2 [&>*]:shrink-0 [&_button]:whitespace-nowrap">
         {tabs.map(([id, label]) => (
           <button key={id} onClick={() => { setTab(id); setOpen(true); }} className={`h-full px-3 text-xs ${tab === id && open ? 'border-b-2 border-amber-400 text-amber-300' : id === 'warn' && warn.length ? 'text-rose-300' : 'text-slate-400 hover:text-slate-100'}`}>{label}</button>
         ))}
@@ -138,7 +140,7 @@ export default function BottomPanel() {
         {open && tab === 'patch' && <div className="flex gap-1.5"><button className={btnCls} onClick={renumberChannels}>Renumerar canais</button><button className={btnCls} onClick={runAutoPatch}>Auto-patch DMX</button><button className={btnCls} onClick={() => exportPatchCSV(project)}>CSV</button></div>}
         {open && tab === 'inputs' && <div className="flex gap-1.5"><button className={btnCls} onClick={addInput}>+ Linha</button><button className={btnCls} onClick={() => exportInputCSV(project)}>CSV</button></div>}
         {open && tab === 'mixes' && <button className={btnCls} onClick={addMix}>+ Mix</button>}
-        <button className="ml-2 px-1 text-xs text-slate-400 hover:text-slate-100" onClick={() => setOpen(!open)}>{open ? 'Recolher ▾' : 'Abrir ▴'}</button>
+        {!sheet && <button className="ml-2 px-1 text-xs text-slate-400 hover:text-slate-100" onClick={() => setOpen(!open)}>{open ? 'Recolher ▾' : 'Abrir ▴'}</button>}
       </div>
       {open && (
         <div className="min-h-0 flex-1 overflow-auto">

@@ -43,7 +43,7 @@ export default function NewProjectDialog({ onOpen, onClose, canClose }: { onOpen
   const pick = (id: string) => { setTid(id); setParams(defaultParams(STAGE_TEMPLATES.find((x) => x.id === id)!)); };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-2 sm:p-6">
       <div className="flex max-h-full w-full max-w-4xl flex-col rounded-lg border border-slate-600 bg-slate-800 shadow-2xl">
         <div className="flex items-center justify-between px-4 pt-3">
           <h2 className="text-sm font-semibold text-slate-100">Abrir ou criar projeto</h2>
@@ -52,12 +52,12 @@ export default function NewProjectDialog({ onOpen, onClose, canClose }: { onOpen
         <Tabs tabs={[['blank', 'Escolher palco'], ['templates', 'Modelos prontos'], ['saved', `Projetos salvos (${saved.length})`]]} value={tab} onChange={setTab} />
 
         {tab === 'blank' && (
-          <div className="grid min-h-0 flex-1 grid-cols-[1fr_260px]">
-            <div className="min-h-0 overflow-y-auto p-3">
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[1fr_260px] md:overflow-visible">
+            <div className="p-3 md:min-h-0 md:overflow-y-auto">
               {(['Teatro', 'Shows e eventos'] as const).map((g) => (
                 <section key={g} className="mb-3">
                   <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">{g}</h3>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {STAGE_TEMPLATES.filter((x) => x.group === g).map((x) => (
                       <button key={x.id} onClick={() => pick(x.id)} className={`flex items-center gap-2 rounded border p-2 text-left ${tid === x.id ? 'border-amber-400 bg-amber-400/10' : 'border-slate-600 hover:border-slate-400'}`}>
                         <Preview t={x} params={defaultParams(x)} size={52} />
@@ -68,7 +68,8 @@ export default function NewProjectDialog({ onOpen, onClose, canClose }: { onOpen
                 </section>
               ))}
             </div>
-            <div className="min-h-0 space-y-2 overflow-y-auto border-l border-slate-700 p-3">
+            {/* Em tela estreita os parâmetros vêm antes da lista, para o botão Criar ficar à vista. */}
+            <div className="order-first space-y-2 border-b border-slate-700 p-3 md:order-none md:min-h-0 md:overflow-y-auto md:border-b-0 md:border-l">
               <div className="flex justify-center"><Preview t={t} params={params} size={150} /></div>
               <Field label="Nome do projeto"><input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} /></Field>
               {t.params.map((d) => (
@@ -91,7 +92,7 @@ export default function NewProjectDialog({ onOpen, onClose, canClose }: { onOpen
         )}
 
         {tab === 'templates' && (
-          <div className="grid grid-cols-2 gap-3 overflow-y-auto p-4">
+          <div className="grid grid-cols-1 gap-3 overflow-y-auto p-4 sm:grid-cols-2">
             {TEMPLATES.map((x) => (
               <button key={x.id} onClick={() => onOpen(x.build())} className="rounded border border-slate-600 p-3 text-left hover:border-amber-400">
                 <span className="block text-sm font-medium text-slate-100">{x.name}</span>

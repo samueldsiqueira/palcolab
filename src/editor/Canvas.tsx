@@ -14,6 +14,14 @@ export const DRAG_MIME = 'application/x-palcolab-item';
 
 const api: { stage: Konva.Stage | null; w: number; h: number } = { stage: null, w: 800, h: 600 };
 
+// Telas de toque: área de clique e alças maiores.
+export const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+const HIT_PX = COARSE ? 30 : 14;
+
+// Navegadores disparam eventos de mouse simulados logo após um toque; este relógio serve para ignorá-los.
+let touchedAt = 0;
+const afterTouch = () => Date.now() - touchedAt < 700;
+
 const raw = (ctx: unknown) => (ctx as { _context: CanvasRenderingContext2D })._context;
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
@@ -102,8 +110,13 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
   const own = sizeOf(o);
   const w = isText ? Math.max(0.6, o.label.length * fontSize * 0.58) : own.w;
   const h = own.h;
-  const hitW = Math.max(w, 14 / ppm);
-  const hitH = Math.max(h, 14 / ppm);
+  const hitW = Math.max(w, HIT_PX / ppm);
+  const hitH = Math.max(h, HIT_PX / ppm);
+  const pick = (shift: boolean) => {
+    const s = useEditor.getState();
+    if (shift || s.multi) s.toggleSelect(o.id);
+    else if (!s.selection.includes(o.id)) s.select([o.id]);
+  };
   const ids = () => {
     const sel = useEditor.getState().selection;
     return sel.includes(o.id) ? sel : [o.id];
@@ -116,12 +129,8 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
       rotation={o.rotation}
       draggable={interactive}
       listening={interactive}
-      onMouseDown={(e) => {
-        if (e.evt.button !== 0) return;
-        const s = useEditor.getState();
-        if (e.evt.shiftKey) s.toggleSelect(o.id);
-        else if (!s.selection.includes(o.id)) s.select([o.id]);
-      }}
+      onMouseDown={(e) => { if (e.evt.button === 0 && !afterTouch()) pick(e.evt.shiftKey); }}
+      onTouchStart={(e) => { touchedAt = Date.now(); if (e.evt.touches.length === 1) pick(false); }}
       onDragStart={() => useEditor.getState().checkpoint()}
       onDragMove={(e) => {
         // Lê a posição atual do store: dois eventos podem chegar antes do próximo render.
@@ -174,6 +183,8 @@ export default function Canvas() {
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const pan = useRef<Point | null>(null);
+  const touch = useRef<{ mode: 'pan' | 'pinch' | null; x: number; y: number; dist: number; moved: boolean }>({ mode: null, x: 0, y: 0, dist: 0, moved: false });
+  const [pinching, setPinching] = useState(false);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [space, setSpace] = useState(false);
   const [cursor, setCursor] = useState<Point>({ x: 0, y: 0 });
@@ -276,16 +287,76 @@ export default function Canvas() {
     useEditor.getState().setTool('select');
   };
 
-  const onMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
-    const b = e.evt.button;
-    if (b === 1 || b === 2 || (b === 0 && space)) { pan.current = { x: e.evt.clientX, y: e.evt.clientY }; return; }
-    if (b !== 0) return;
-    const w = worldAt();
+  // Clique ou toque com uma ferramenta ativa (régua, calibrar, polígono).
+  const toolClick = (w: Point) => {
     if (tool === 'measure' || tool === 'calibrate') {
       if (!measure || measure.b) setMeasure({ a: w, b: null });
       else { setMeasure({ a: measure.a, b: w }); if (tool === 'calibrate') calibrate(measure.a, w); }
     } else if (tool === 'polygon') setPoly([...poly, snapPt(w)]);
+  };
+
+  const onMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (afterTouch()) return;
+    const b = e.evt.button;
+    if (b === 1 || b === 2 || (b === 0 && space)) { pan.current = { x: e.evt.clientX, y: e.evt.clientY }; return; }
+    if (b !== 0) return;
+    const w = worldAt();
+    if (tool !== 'select') toolClick(w);
     else if (e.target === stageRef.current) setMarquee({ a: w, b: w });
+  };
+
+  // Toque: um dedo no vazio move a planta, dois dedos dão zoom e movem, toque curto no vazio limpa a seleção.
+  const touchPts = (evt: TouchEvent): Point[] => {
+    const r = boxRef.current!.getBoundingClientRect();
+    return Array.from(evt.touches).map((t) => ({ x: t.clientX - r.left, y: t.clientY - r.top }));
+  };
+  const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+  const onTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    touchedAt = Date.now();
+    const pts = touchPts(e.evt);
+    const t = touch.current;
+    if (pts.length >= 2) {
+      setPinching(true);
+      Object.assign(t, { mode: 'pinch', ...mid(pts[0], pts[1]), dist: distance(pts[0], pts[1]), moved: true });
+      return;
+    }
+    if (pts.length === 0) return;
+    const w = screenToWorld(cam, pts[0]);
+    setCursor(w);
+    if (tool !== 'select') toolClick(w);
+    else if (e.target === stageRef.current) Object.assign(t, { mode: 'pan', x: pts[0].x, y: pts[0].y, moved: false });
+  };
+
+  const onTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    touchedAt = Date.now();
+    const pts = touchPts(e.evt);
+    const t = touch.current;
+    const c = useEditor.getState().camera;
+    if (t.mode === 'pinch' && pts.length >= 2) {
+      const m = mid(pts[0], pts[1]);
+      const d = distance(pts[0], pts[1]);
+      setCamera(zoomAt({ ...c, x: c.x + m.x - t.x, y: c.y + m.y - t.y }, m, t.dist > 0 ? d / t.dist : 1));
+      Object.assign(t, { ...m, dist: d });
+    } else if (t.mode === 'pan' && pts.length === 1) {
+      const dx = pts[0].x - t.x;
+      const dy = pts[0].y - t.y;
+      if (!t.moved && Math.hypot(dx, dy) < 6) return;
+      t.moved = true;
+      setCamera({ ...c, x: c.x + dx, y: c.y + dy });
+      Object.assign(t, pts[0]);
+    } else if (pts.length === 1 && tool !== 'select') setCursor(screenToWorld(c, pts[0]));
+  };
+
+  const onTouchEnd = (e: Konva.KonvaEventObject<TouchEvent>) => {
+    touchedAt = Date.now();
+    const pts = touchPts(e.evt);
+    const t = touch.current;
+    if (pts.length === 0) {
+      if (t.mode === 'pan' && !t.moved) useEditor.getState().select([]);
+      t.mode = null;
+      setPinching(false);
+    } else if (pts.length === 1 && t.mode === 'pinch') Object.assign(t, { mode: 'pan', ...pts[0], moved: true });
   };
 
   const onMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
@@ -353,13 +424,13 @@ export default function Canvas() {
   // Varas e painéis só mudam na largura; praticáveis também na profundidade.
   const anchors = !resizable ? [] : single && catalogItem(single.catalogId).resize === 'wh' ? ['middle-left', 'middle-right', 'top-center', 'bottom-center'] : ['middle-left', 'middle-right'];
   const end = measure ? (measure.b ?? cursor) : null;
-  const interactiveTool = tool === 'select' && !space && !exportLayers;
+  const interactiveTool = tool === 'select' && !space && !exportLayers && !pinching;
   const barPx = [0.5, 1, 2, 5, 10, 20, 50].find((m) => m * cam.ppm >= 60) ?? 50;
-  const hint = tool === 'measure' ? 'Régua: clique em dois pontos.' : tool === 'calibrate' ? 'Calibrar planta: clique em dois pontos de distância conhecida.' : tool === 'polygon' ? 'Polígono: clique os vértices; Enter ou duplo clique fecha; Esc cancela.' : 'Scroll move · Ctrl + scroll dá zoom · Espaço + arrastar move';
+  const hint = tool === 'measure' ? 'Régua: marque dois pontos.' : tool === 'calibrate' ? 'Calibrar planta: marque dois pontos de distância conhecida.' : tool === 'polygon' ? `Polígono: marque os vértices (${poly.length}).` : COARSE ? 'Um dedo move · pinça dá zoom' : 'Scroll move · Ctrl + scroll dá zoom · Espaço + arrastar move';
 
   return (
-    <div ref={boxRef} className="relative h-full w-full overflow-hidden bg-slate-100" style={{ cursor: pan.current || space ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
-      <Stage ref={stageRef} width={size.w} height={size.h} onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp} onWheel={onWheel} onDblClick={() => tool === 'polygon' && finishPolygon()}>
+    <div ref={boxRef} className="relative h-full w-full touch-none select-none overflow-hidden bg-slate-100" style={{ cursor: pan.current || space ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
+      <Stage ref={stageRef} width={size.w} height={size.h} onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp} onWheel={onWheel} onDblClick={() => tool === 'polygon' && finishPolygon()} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
         <Layer>
           <Group x={cam.x} y={cam.y} scaleX={cam.ppm} scaleY={cam.ppm}>
             <Shape sceneFunc={drawGrid} listening={false} />
@@ -387,7 +458,8 @@ export default function Canvas() {
             borderEnabled={false}
             rotationSnaps={[0, 45, 90, 135, 180, -45, -90, -135, -180]}
             rotationSnapTolerance={4}
-            anchorSize={9}
+            anchorSize={COARSE ? 20 : 9}
+            rotateAnchorOffset={COARSE ? 36 : 24}
             anchorStroke="#2563eb"
             onTransformStart={() => useEditor.getState().checkpoint()}
             onTransform={(e) => {
@@ -407,15 +479,22 @@ export default function Canvas() {
         </Layer>
       </Stage>
       {!exportLayers && (
-        <div className="pointer-events-none absolute bottom-2 left-2 flex items-end gap-3 text-[11px] text-slate-600">
+        <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-end gap-2 text-[11px] text-slate-600">
           <div className="rounded bg-white/90 px-2 py-1 shadow-sm">
             <div className="mb-0.5 border-x border-b border-slate-700" style={{ width: barPx * cam.ppm, height: 5 }} />
             {barPx} m
           </div>
-          <div className="rounded bg-white/90 px-2 py-1 font-mono shadow-sm">
+          <div className={`rounded bg-white/90 px-2 py-1 font-mono shadow-sm ${COARSE ? 'hidden' : ''}`}>
             x {cursor.x.toFixed(2)} m · fundo {(-cursor.y).toFixed(2)} m
           </div>
           <div className={`rounded px-2 py-1 shadow-sm ${tool === 'select' ? 'bg-white/90 text-slate-500' : 'bg-amber-100 text-amber-900'}`}>{hint}</div>
+          {/* Botões para concluir ou sair da ferramenta sem teclado. */}
+          {tool !== 'select' && (
+            <div className="pointer-events-auto flex gap-1.5">
+              {tool === 'polygon' && <button disabled={poly.length < 3} onClick={finishPolygon} className="rounded bg-slate-900 px-3 py-1.5 text-xs font-semibold text-amber-300 shadow disabled:opacity-40">Concluir</button>}
+              <button onClick={() => { setMeasure(null); setPoly([]); useEditor.getState().setTool('select'); }} className="rounded bg-white px-3 py-1.5 text-xs text-slate-700 shadow">Sair</button>
+            </div>
+          )}
         </div>
       )}
     </div>
