@@ -2,7 +2,8 @@ import { produce } from 'immer';
 import { create } from 'zustand';
 import { catalogItem } from '../catalog/items';
 import type { Camera } from '../domain/geometry';
-import { addObject, applyAutoPatch, newProject, nextInputCh, nextMixN, removeObjects } from '../domain/project';
+import { addObject, applyAutoPatch, newProject, nextInputCh, nextMixN, removeObjects, sizeOf } from '../domain/project';
+import { REPEAT_MAX, normalizeAngle, placeInSlot, repeatSlots, slotCount, type RepeatSpec } from '../domain/repeat';
 import { uid, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
 import { findBar, followBar, isBar, snapOnBar, type Bar } from '../domain/snap';
 
@@ -235,25 +236,115 @@ export function copySelection(): void {
   clipboard = project.objects.filter((o) => set.has(o.id) || (o.parentId && set.has(o.parentId)));
 }
 
+// Cópia de um objeto em outra posição: novo id, novo canal de luz e nova linha de input/mix.
+function cloneObject(p: Project, src: StageObject, at: Point): StageObject {
+  const o = addObject(p, src.catalogId, at);
+  const light = o.light && src.light ? { ...src.light, channel: o.light.channel } : o.light;
+  Object.assign(o, { rotation: src.rotation, heightZ: src.heightZ, label: src.label, length: src.length, maxLoadKg: src.maxLoadKg, w: src.w, h: src.h, tall: src.tall, powerW: src.powerW, weightKg: src.weightKg, light });
+  return o;
+}
+
 export function paste(offset = 0.5): void {
   if (clipboard.length === 0) return;
   const ids: string[] = [];
   st().commit((p) => {
     const map = new Map<string, string>();
+    // A cópia de uma composição vira outra composição, independente da original.
+    const groups = new Map<string, string>();
     const sorted = [...clipboard].sort((a, b) => Number(!isBar(a)) - Number(!isBar(b)));
     for (const src of sorted) {
-      const o = addObject(p, src.catalogId, { x: src.x + offset, y: src.y + offset });
+      const o = cloneObject(p, src, { x: src.x + offset, y: src.y + offset });
       map.set(src.id, o.id);
-      const light = o.light && src.light ? { ...src.light, channel: o.light.channel } : o.light;
-      Object.assign(o, { rotation: src.rotation, heightZ: src.heightZ, label: src.label, length: src.length, maxLoadKg: src.maxLoadKg, w: src.w, h: src.h, tall: src.tall, powerW: src.powerW, weightKg: src.weightKg, light });
       o.parentId = src.parentId ? (map.get(src.parentId) ?? src.parentId) : null;
+      if (src.groupId) {
+        if (!groups.has(src.groupId)) groups.set(src.groupId, uid());
+        o.groupId = groups.get(src.groupId);
+      }
       ids.push(o.id);
     }
   });
   st().select(ids);
 }
 
-export const runAutoPatch = () => st().commit(applyAutoPatch);
+// Varas e aparelhos pendurados ficam de fora: a posição deles depende da vara.
+export const canRepeat = (objs: StageObject[]): boolean => objs.length > 0 && objs.every((o) => !isBar(o) && !o.parentId);
+
+// A peça que leva o número: a peça de maior área do conjunto (em geral o músico ou o instrumento).
+function labelTarget(objs: StageObject[]): StageObject {
+  const area = (o: StageObject) => { const s = sizeOf(o); return s.w * s.h; };
+  return objs.reduce((best, o) => (area(o) > area(best) ? o : best));
+}
+
+// Repete a seleção nas vagas calculadas; o original fica na primeira vaga.
+// Com prefixo, numera as vagas: "Vl I 1", "Vl I 2"…
+export function repeatSelection(spec: RepeatSpec, prefix: string): void {
+  const { project, selection } = st();
+  const objs = project.objects.filter((o) => selection.includes(o.id));
+  if (!canRepeat(objs)) return;
+  const n = slotCount(spec);
+  if (n < 2 || n * objs.length > REPEAT_MAX) return;
+  const origin = { x: objs.reduce((s, o) => s + o.x, 0) / objs.length, y: objs.reduce((s, o) => s + o.y, 0) / objs.length };
+  const slots = repeatSlots(origin, spec);
+  const target = labelTarget(objs).id;
+  const name = prefix.trim();
+  const ids = objs.map((o) => o.id);
+  const group = uid();
+  st().commit((p) => {
+    for (const o of p.objects) if (ids.includes(o.id)) o.groupId = group;
+    if (name) {
+      const t = p.objects.find((o) => o.id === target);
+      if (t) t.label = `${name} 1`;
+    }
+    slots.slice(1).forEach((slot, k) => {
+      for (const src of objs) {
+        const at = placeInSlot({ x: src.x - origin.x, y: src.y - origin.y }, slot);
+        const o = cloneObject(p, src, at);
+        o.rotation = normalizeAngle(src.rotation + slot.angle);
+        o.groupId = group;
+        if (name && src.id === target) o.label = `${name} ${k + 2}`;
+        ids.push(o.id);
+      }
+    });
+  });
+  st().select(ids);
+}
+
+// Seleção com as composições completas: quem pega uma peça pega o grupo inteiro.
+export function withGroups(p: Project, ids: string[]): string[] {
+  const groups = new Set(p.objects.filter((o) => ids.includes(o.id) && o.groupId).map((o) => o.groupId));
+  if (groups.size === 0) return ids;
+  const out = new Set(ids);
+  for (const o of p.objects) if (o.groupId && groups.has(o.groupId)) out.add(o.id);
+  return [...out];
+}
+
+export const groupIdsOf = (p: Project, ids: string[]): Set<string> =>
+  new Set(p.objects.filter((o) => ids.includes(o.id) && o.groupId).map((o) => o.groupId!));
+
+// Clique em um item: sem modificador pega a composição; Alt pega só a peça; Shift soma ou tira.
+export function pickObject(id: string, mode: 'replace' | 'toggle' | 'single'): void {
+  const { project, selection } = st();
+  if (mode === 'single') { st().select([id]); return; }
+  const unit = withGroups(project, [id]);
+  if (mode === 'toggle') {
+    st().select(selection.includes(id) ? selection.filter((x) => !unit.includes(x)) : [...new Set([...selection, ...unit])]);
+  } else if (!selection.includes(id)) st().select(unit);
+}
+
+// Junta a seleção numa composição; itens que estavam em outra composição saem dela.
+export function groupSelection(): void {
+  const ids = st().selection;
+  if (ids.length < 2) return;
+  const group = uid();
+  st().commit((p) => { for (const o of p.objects) if (ids.includes(o.id)) o.groupId = group; });
+}
+
+export function ungroupSelection(): void {
+  const ids = st().selection;
+  st().commit((p) => { for (const o of p.objects) if (ids.includes(o.id)) delete o.groupId; });
+}
+
+export const runAutoPatch =() => st().commit(applyAutoPatch);
 
 // Renumera canais de luz: por vara (de cima para baixo na planta) e da esquerda para a direita.
 export function renumberChannels(): void {

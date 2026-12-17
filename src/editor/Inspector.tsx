@@ -6,7 +6,8 @@ import { faceAreaOf, powerOf, sizeOf, weightOf } from '../domain/project';
 import { addDefaultRig } from '../domain/rig';
 import type { Meta, Project, StageObject } from '../domain/schema';
 import { readBackground } from '../export/files';
-import { deleteSelection, rotateObject, setLayer, updateLight, updateObject, useEditor } from '../store/editor';
+import { REPEAT_MAX, slotCount, type RepeatSpec } from '../domain/repeat';
+import { canRepeat, deleteSelection, groupIdsOf, groupSelection, repeatSelection, ungroupSelection, rotateObject, setLayer, updateLight, updateObject, useEditor } from '../store/editor';
 import { Field, NumInput, Tabs, TextInput, btnCls, inputCls } from './ui';
 
 type Tab = 'props' | 'layers' | 'stage' | 'project';
@@ -41,6 +42,51 @@ function LightFields({ ids, o }: { ids: string[]; o: StageObject }) {
   );
 }
 
+function RepeatPanel({ objs }: { objs: StageObject[] }) {
+  const [spec, setSpec] = useState<RepeatSpec>({ perRow: 8, rows: 1, shape: 'arco', spacing: 1, rowGap: 1.2, radius: 3, dir: 1 });
+  const [prefix, setPrefix] = useState('');
+  const set = (patch: Partial<RepeatSpec>) => setSpec((s) => ({ ...s, ...patch }));
+  if (!canRepeat(objs)) return null;
+  const n = slotCount(spec);
+  const total = n * objs.length;
+  const tooMany = total > REPEAT_MAX;
+  return (
+    <details className="rounded bg-slate-900/60 p-2">
+      <summary className="cursor-pointer text-xs font-semibold text-slate-100">Repetir em fileira ou arco</summary>
+      <div className="mt-2 space-y-2">
+        <p className="text-[11px] leading-snug text-slate-400">
+          {objs.length > 1 ? `Repete o conjunto de ${objs.length} itens.` : 'Repete o item.'} O original fica na primeira vaga; as fileiras seguintes vão para o fundo.
+        </p>
+        <Field label="Formato">
+          <select className={inputCls} value={spec.shape} onChange={(e) => set({ shape: e.target.value as RepeatSpec['shape'] })}>
+            <option value="arco">Arco em volta do regente</option>
+            <option value="linha">Fileira reta</option>
+          </select>
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Por fileira"><NumInput value={spec.perRow} step={1} min={1} max={100} onCommit={(v) => set({ perRow: Math.round(v) })} /></Field>
+          <Field label="Fileiras"><NumInput value={spec.rows} step={1} min={1} max={20} onCommit={(v) => set({ rows: Math.round(v) })} /></Field>
+          <Field label="Espaçamento (m)"><NumInput value={spec.spacing} step={0.1} min={0.1} onCommit={(v) => set({ spacing: v })} /></Field>
+          <Field label="Entre fileiras (m)"><NumInput value={spec.rowGap} step={0.1} min={0.1} onCommit={(v) => set({ rowGap: v })} /></Field>
+          {spec.shape === 'arco' && <Field label="Raio até o regente (m)"><NumInput value={spec.radius} step={0.5} min={0.5} onCommit={(v) => set({ radius: v })} /></Field>}
+          <Field label="Sentido">
+            <select className={inputCls} value={spec.dir} onChange={(e) => set({ dir: Number(e.target.value) as 1 | -1 })}>
+              <option value={1}>Para a direita</option>
+              <option value={-1}>Para a esquerda</option>
+            </select>
+          </Field>
+        </div>
+        <Field label="Numerar como (opcional)"><TextInput value={prefix} placeholder="ex.: Vl I" onCommit={setPrefix} /></Field>
+        <p className="text-[11px] text-slate-400">
+          {n} vagas, {total - objs.length} itens novos.{prefix.trim() ? ` Rótulos ${prefix.trim()} 1 a ${prefix.trim()} ${n}.` : ''}
+        </p>
+        {tooMany && <p className="text-[11px] text-rose-300">Limite de {REPEAT_MAX} itens por repetição.</p>}
+        <button className={btnCls} disabled={n < 2 || tooMany} onClick={() => repeatSelection(spec, prefix)}>Repetir</button>
+      </div>
+    </details>
+  );
+}
+
 function Props() {
   const project = useEditor((s) => s.project);
   const selection = useEditor((s) => s.selection);
@@ -49,10 +95,18 @@ function Props() {
 
   if (objs.length > 1) {
     const lights = objs.filter((o) => o.light);
+    const groups = groupIdsOf(project, selection);
+    const oneGroup = groups.size === 1 && objs.every((o) => o.groupId);
     return (
       <div className="space-y-3 p-3">
-        <p className="text-xs text-slate-200">{objs.length} itens selecionados</p>
+        <p className="text-xs text-slate-200">{oneGroup ? `Composição com ${objs.length} itens` : `${objs.length} itens selecionados`}</p>
+        <div className="flex flex-wrap gap-2">
+          {!oneGroup && <button className={btnCls} onClick={groupSelection}>Agrupar em composição</button>}
+          {groups.size > 0 && <button className={btnCls} onClick={ungroupSelection}>Desagrupar</button>}
+        </div>
+        <p className="text-[11px] leading-snug text-slate-500">Clique em qualquer peça de uma composição para pegar todas e arrastar juntas. Alt + clique pega só a peça.</p>
         {lights.length > 0 && <><p className="text-[10px] uppercase text-slate-400">Aplicar a {lights.length} aparelho(s) de luz</p><LightFields ids={lights.map((o) => o.id)} o={lights[0]} /></>}
+        <RepeatPanel objs={objs} />
         <button className={btnCls} onClick={deleteSelection}>Remover selecionados</button>
       </div>
     );
@@ -71,6 +125,12 @@ function Props() {
         <p className="text-sm font-semibold text-slate-100">{item.name}</p>
         <p className="text-[11px] text-slate-400">{item.category}{parent ? ` • em ${barName(project, parent)}` : ''}</p>
       </div>
+      {o.groupId && (
+        <div className="flex items-center gap-2 text-[11px] text-slate-400">
+          <span className="flex-1">Faz parte de uma composição.</span>
+          <button className={btnCls} onClick={ungroupSelection}>Tirar dela</button>
+        </div>
+      )}
       <Field label={item.symbol === 'text' ? 'Texto' : 'Rótulo'}><TextInput value={o.label} onCommit={(v) => updateObject(o.id, { label: v })} /></Field>
       <div className="grid grid-cols-2 gap-2">
         <Field label="X (m)"><NumInput value={o.x} onCommit={(v) => updateObject(o.id, { x: v })} /></Field>
@@ -125,6 +185,7 @@ function Props() {
           <Field label="Destino"><TextInput value={mix.name} placeholder="ex.: voz principal" onCommit={(v) => commit((d) => { d.mixes.find((m) => m.id === mix.id)!.name = v; })} /></Field>
         </>
       )}
+      {item.symbol !== 'text' && <RepeatPanel objs={objs} />}
       <button className={btnCls} onClick={deleteSelection}>Remover</button>
     </div>
   );

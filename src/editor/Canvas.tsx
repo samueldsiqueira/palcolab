@@ -7,7 +7,7 @@ import type { CatalogItem } from '../catalog/types';
 import { boundsOf, distance, fitCamera, screenToWorld, zoomAt, type Bounds } from '../domain/geometry';
 import { badgeOf, sizeOf } from '../domain/project';
 import { LAYER_IDS, type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
-import { canResize, dragBy, dragEnd, dropItem, finishResize, resizeObject, rotateObject, useEditor } from '../store/editor';
+import { canResize, dragBy, dragEnd, dropItem, finishResize, pickObject, resizeObject, rotateObject, useEditor, withGroups } from '../store/editor';
 import { drawItem, onIconLoad } from './symbols';
 
 export const DRAG_MIME = 'application/x-palcolab-item';
@@ -114,10 +114,9 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
   const h = own.h;
   const hitW = Math.max(w, HIT_PX / ppm);
   const hitH = Math.max(h, HIT_PX / ppm);
-  const pick = (shift: boolean) => {
-    const s = useEditor.getState();
-    if (shift || s.multi) s.toggleSelect(o.id);
-    else if (!s.selection.includes(o.id)) s.select([o.id]);
+  const pick = (shift: boolean, alt = false) => {
+    if (alt) pickObject(o.id, 'single');
+    else pickObject(o.id, shift || useEditor.getState().multi ? 'toggle' : 'replace');
   };
   const ids = () => {
     const sel = useEditor.getState().selection;
@@ -131,7 +130,7 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
       rotation={o.rotation}
       draggable={interactive}
       listening={interactive}
-      onMouseDown={(e) => { if (e.evt.button === 0 && !afterTouch()) pick(e.evt.shiftKey); }}
+      onMouseDown={(e) => { if (e.evt.button === 0 && !afterTouch()) pick(e.evt.shiftKey, e.evt.altKey); }}
       onTouchStart={(e) => { touchedAt = Date.now(); if (e.evt.touches.length === 1) pick(false); }}
       onDragStart={() => useEditor.getState().checkpoint()}
       onDragMove={(e) => {
@@ -381,7 +380,7 @@ export default function Canvas() {
     const b = boundsOf([marquee.a, marquee.b]);
     const tiny = (b.maxX - b.minX) * cam.ppm < 4 && (b.maxY - b.minY) * cam.ppm < 4;
     const ids = tiny ? [] : ordered.filter((o) => !locked.has(o.layerId) && o.x >= b.minX && o.x <= b.maxX && o.y >= b.minY && o.y <= b.maxY).map((o) => o.id);
-    useEditor.getState().select(ids);
+    useEditor.getState().select(withGroups(project, ids));
     setMarquee(null);
   };
 

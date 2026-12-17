@@ -44,6 +44,8 @@ export const ObjectSchema = z.object({
   rotation: z.number(),
   heightZ: z.number(),
   parentId: z.string().nullable(),
+  // Composição: itens com o mesmo groupId são selecionados e movidos juntos.
+  groupId: z.string().optional(),
   label: z.string(),
   // Estrutura: comprimento em metros e carga máxima em kg.
   length: z.number().optional(),

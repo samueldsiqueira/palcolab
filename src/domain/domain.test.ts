@@ -5,6 +5,7 @@ import { fitCamera, screenToWorld, worldToScreen, zoomAt } from './geometry';
 import { barLoads, patchRows, powerSummary, warnings } from './loads';
 import { autoPatch, findOverlaps } from './patch';
 import { addObject, faceAreaOf, newProject, powerOf, removeObjects, sizeOf, weightOf } from './project';
+import { normalizeAngle, placeInSlot, repeatSlots, slotCount, type RepeatSpec } from './repeat';
 import { addDefaultRig } from './rig';
 import { parseProject } from './schema';
 import { findBar, followBar, positionAlong, snapOnBar } from './snap';
@@ -205,5 +206,46 @@ describe('catálogos', () => {
       expect(() => parseProject(p), t.id).not.toThrow();
       expect(warnings(p), t.id).toEqual([]);
     }
+  });
+});
+
+describe('repetir', () => {
+  const base: RepeatSpec = { perRow: 4, rows: 2, shape: 'linha', spacing: 1, rowGap: 1.5, radius: 3, dir: 1 };
+
+  it('fileira reta começa no original e vai para o fundo', () => {
+    const slots = repeatSlots({ x: 2, y: -1 }, base);
+    expect(slots).toHaveLength(slotCount(base));
+    expect(slots[0]).toEqual({ x: 2, y: -1, angle: 0 });
+    expect(slots[3]).toEqual({ x: 5, y: -1, angle: 0 });
+    expect(slots[4]).toEqual({ x: 2, y: -2.5, angle: 0 });
+    expect(repeatSlots({ x: 0, y: 0 }, { ...base, dir: -1 })[1].x).toBe(-1);
+  });
+
+  it('arco mantém a distância ao regente e gira de frente para ele', () => {
+    const s: RepeatSpec = { ...base, shape: 'arco' };
+    const origin = { x: 0, y: -3 };
+    const center = { x: 0, y: 0 };
+    const slots = repeatSlots(origin, s);
+    close(slots[0].x, 0);
+    close(slots[0].y, -3);
+    close(slots[0].angle, 0);
+    for (const [k, R] of [[1, 3], [5, 4.5]] as const) {
+      close(Math.hypot(slots[k].x - center.x, slots[k].y - center.y), R);
+      // Frente do item (para a plateia, +Y) girada pelo ângulo aponta para o centro.
+      const front = placeInSlot({ x: 0, y: 1 }, { ...slots[k], x: 0, y: 0 });
+      const toCenter = { x: (center.x - slots[k].x) / R, y: (center.y - slots[k].y) / R };
+      close(front.x, toCenter.x);
+      close(front.y, toCenter.y);
+    }
+    // Espaçamento medido no arco.
+    close(slots[1].angle, (1 / 3) * (180 / Math.PI));
+    expect(slots[1].x).toBeGreaterThan(0);
+  });
+
+  it('peças do conjunto giram junto com a vaga', () => {
+    const p = placeInSlot({ x: 0, y: -0.5 }, { x: 1, y: 1, angle: 90 });
+    close(p.x, 1.5);
+    close(p.y, 1);
+    close(normalizeAngle(190), -170);
   });
 });
