@@ -198,6 +198,26 @@ export function finishResize(id: string): void {
   });
 }
 
+// Gira a seleção em volta do próprio centro, como uma peça só. Graus positivos: horário na planta.
+// Aparelhos pendurados acompanham a vara girada; os soltos giram com o resto.
+export function rotateSelection(deg: number): void {
+  const ids = st().selection;
+  if (ids.length === 0 || deg === 0) return;
+  st().commit((p) => {
+    const set = new Set(ids);
+    // Peça presa a uma vara que também gira vai junto com a vara, não por conta própria.
+    const objs = p.objects.filter((o) => set.has(o.id) && !(o.parentId && set.has(o.parentId)));
+    if (objs.length === 0) return;
+    const pivot = { x: objs.reduce((s, o) => s + o.x, 0) / objs.length, y: objs.reduce((s, o) => s + o.y, 0) / objs.length };
+    for (const o of objs) {
+      const before = asBar(o);
+      Object.assign(o, placeInSlot({ x: o.x - pivot.x, y: o.y - pivot.y }, { ...pivot, angle: deg }));
+      o.rotation = normalizeAngle(o.rotation + deg);
+      if (isBar(o)) for (const k of p.objects) if (k.parentId === o.id) Object.assign(k, followBar(before, asBar(o), k));
+    }
+  });
+}
+
 export function updateObject(id: string, patch: Partial<StageObject>): void {
   st().commit((p) => {
     const o = p.objects.find((x) => x.id === id);

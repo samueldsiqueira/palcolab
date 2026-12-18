@@ -7,7 +7,7 @@ import { addDefaultRig } from '../domain/rig';
 import type { Meta, Project, StageObject } from '../domain/schema';
 import { readBackground } from '../export/files';
 import { REPEAT_MAX, slotCount, type RepeatSpec } from '../domain/repeat';
-import { canRepeat, deleteSelection, groupIdsOf, groupSelection, repeatSelection, ungroupSelection, rotateObject, setLayer, updateLight, updateObject, useEditor } from '../store/editor';
+import { canRepeat, deleteSelection, groupIdsOf, groupSelection, repeatSelection, rotateObject, rotateSelection, setLayer, ungroupSelection, updateLight, updateObject, useEditor } from '../store/editor';
 import { Field, NumInput, Tabs, TextInput, btnCls, inputCls } from './ui';
 
 type Tab = 'props' | 'layers' | 'stage' | 'project';
@@ -38,6 +38,26 @@ function LightFields({ ids, o }: { ids: string[]; o: StageObject }) {
           <Field label="Endereço"><NumInput value={light.address} step={1} min={1} max={512} onCommit={(v) => updateLight(ids, { address: Math.round(v) })} /></Field>
         </>
       )}
+    </div>
+  );
+}
+
+// Giro do conjunto em volta do centro da seleção.
+function RotateGroup() {
+  const [deg, setDeg] = useState(30);
+  return (
+    <div className="space-y-1">
+      <p className="text-[10px] uppercase tracking-wide text-slate-400">Girar o conjunto</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {[-90, -15, 15, 90].map((d) => (
+          <button key={d} className={btnCls} title={d < 0 ? 'Anti-horário' : 'Horário'} onClick={() => rotateSelection(d)}>{d < 0 ? '↺' : '↻'} {Math.abs(d)}°</button>
+        ))}
+      </div>
+      <div className="flex items-center gap-1.5">
+        <NumInput className={`${inputCls} w-20`} value={deg} step={5} min={-360} max={360} onCommit={setDeg} />
+        <button className={btnCls} onClick={() => rotateSelection(deg)}>Girar {deg}°</button>
+      </div>
+      <p className="text-[11px] leading-snug text-slate-500">Atalho: R gira 15° no horário, Shift + R no anti-horário.</p>
     </div>
   );
 }
@@ -105,6 +125,7 @@ function Props() {
           {groups.size > 0 && <button className={btnCls} onClick={ungroupSelection}>Desagrupar</button>}
         </div>
         <p className="text-[11px] leading-snug text-slate-500">Clique em qualquer peça de uma composição para pegar todas e arrastar juntas. Alt + clique pega só a peça.</p>
+        <RotateGroup />
         {lights.length > 0 && <><p className="text-[10px] uppercase text-slate-400">Aplicar a {lights.length} aparelho(s) de luz</p><LightFields ids={lights.map((o) => o.id)} o={lights[0]} /></>}
         <RepeatPanel objs={objs} />
         <button className={btnCls} onClick={deleteSelection}>Remover selecionados</button>

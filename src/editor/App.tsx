@@ -3,7 +3,7 @@ import { zoomAt } from '../domain/geometry';
 import type { Project } from '../domain/schema';
 import { exportJSON, exportPNG, readProjectFile } from '../export/files';
 import { exportRiderPDF } from '../export/pdf';
-import { copySelection, deleteSelection, nudge, paste, useEditor, type Tool } from '../store/editor';
+import { copySelection, deleteSelection, nudge, paste, rotateSelection, useEditor, type Tool } from '../store/editor';
 import { loadLast, saveProject, startAutosave } from '../store/persistence';
 import BottomPanel from './BottomPanel';
 import Canvas, { fitView } from './Canvas';
@@ -158,7 +158,8 @@ export default function App() {
         e.preventDefault();
         const step = e.shiftKey ? 1 : Math.max(s.gridSnap, 0.05);
         nudge(k === 'arrowleft' ? -step : k === 'arrowright' ? step : 0, k === 'arrowup' ? -step : k === 'arrowdown' ? step : 0);
-      } else if (!mod && k === 'v') s.setTool('select');
+      } else if (!mod && k === 'r') rotateSelection(e.shiftKey ? -15 : 15);
+      else if (!mod && k === 'v') s.setTool('select');
       else if (!mod && k === 'h') s.setTool('pan');
       else if (!mod && k === 'm') s.setTool('measure');
       else if (!mod && k === 'k') s.setTool('calibrate');
