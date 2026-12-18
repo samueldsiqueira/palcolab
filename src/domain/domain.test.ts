@@ -4,6 +4,7 @@ import { CATALOG } from '../catalog/items';
 import { alignOffsets, rotatedBox } from './align';
 import { fitCamera, screenToWorld, worldToScreen, zoomAt } from './geometry';
 import { barLoads, patchRows, powerSummary, warnings } from './loads';
+import { arrangedZ, drawOrder } from './order';
 import { autoPatch, findOverlaps } from './patch';
 import { addObject, faceAreaOf, newProject, powerOf, removeObjects, sizeOf, weightOf } from './project';
 import { normalizeAngle, placeInSlot, repeatSlots, slotCount, type RepeatSpec } from './repeat';
@@ -250,6 +251,66 @@ describe('catálogos', () => {
       expect(() => parseProject(p), t.id).not.toThrow();
       expect(warnings(p), t.id).toEqual([]);
     }
+  });
+});
+
+describe('ordem na planta', () => {
+  const mk = () => {
+    const p = newProject('endstage', { width: 8, depth: 6 }, 't');
+    const riser = addObject(p, 'praticavel_2x1', { x: 0, y: -2 });
+    const mic = addObject(p, 'mic_vocal', { x: 0, y: -2 });
+    const note = addObject(p, 'nota', { x: 0, y: -2 });
+    return { p, riser, mic, note };
+  };
+
+  it('sem nível usa a camada; nível maior passa por cima', () => {
+    const { p, riser, mic, note } = mk();
+    expect(drawOrder(p.objects).map((o) => o.id)).toEqual([riser.id, mic.id, note.id]);
+    riser.z = 1;
+    expect(drawOrder(p.objects).map((o) => o.id)).toEqual([mic.id, note.id, riser.id]);
+  });
+
+  it('vara fica acima do chão, com o que está pendurado nela logo em seguida', () => {
+    const { p, riser, mic } = mk();
+    const vara = addObject(p, 'vara', { x: 0, y: -2 });
+    vara.length = 6;
+    const spot = addObject(p, 'par_led', { x: 1, y: -2 }, vara.id);
+    const pa = addObject(p, 'line_array', { x: -1, y: -2 }, vara.id);
+    const vara2 = addObject(p, 'vara', { x: 0, y: -4 });
+    vara2.length = 6;
+    mic.z = 9;
+    const ids = drawOrder(p.objects).map((o) => o.id);
+    // Chão (mesmo com nível alto) embaixo; cada vara seguida dos seus aparelhos.
+    expect(ids.indexOf(mic.id)).toBeLessThan(ids.indexOf(vara.id));
+    expect(ids.indexOf(riser.id)).toBeLessThan(ids.indexOf(vara.id));
+    expect(ids.slice(ids.indexOf(vara.id), ids.indexOf(vara.id) + 3)).toEqual([vara.id, spot.id, pa.id]);
+    expect(ids.at(-1)).toBe(vara2.id);
+    vara.z = 1;
+    expect(drawOrder(p.objects).map((o) => o.id).slice(-3)).toEqual([vara.id, spot.id, pa.id]);
+  });
+
+  it('line array pendura em vara', () => {
+    expect(CATALOG.find((i) => i.id === 'line_array')!.hang).toBe(true);
+  });
+
+  it('frente e trás passam de todos; subir e descer andam um nível', () => {
+    const { p, riser, mic, note } = mk();
+    note.z = 3;
+    expect(arrangedZ(p.objects, new Set([mic.id]), 'front').get(mic.id)).toBe(4);
+    expect(arrangedZ(p.objects, new Set([note.id]), 'back').get(note.id)).toBe(-1);
+    expect(arrangedZ(p.objects, new Set([riser.id]), 'up').get(riser.id)).toBe(1);
+    expect(arrangedZ(p.objects, new Set([riser.id]), 'down').get(riser.id)).toBe(-1);
+    // Vários juntos mantêm a ordem entre si.
+    mic.z = 1;
+    const m = arrangedZ(p.objects, new Set([riser.id, mic.id]), 'front');
+    expect(m.get(riser.id)).toBe(4);
+    expect(m.get(mic.id)).toBe(5);
+  });
+
+  it('nível sobrevive ao JSON', () => {
+    const { p, mic } = mk();
+    mic.z = -2;
+    expect(parseProject(JSON.parse(JSON.stringify(p))).objects.find((o) => o.id === mic.id)!.z).toBe(-2);
   });
 });
 

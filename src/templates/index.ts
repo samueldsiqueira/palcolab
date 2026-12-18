@@ -299,7 +299,22 @@ function orquestra(): Project {
   { const s = onArc(7.5, -86); input(p, 'mic_condensador', s.x, s.y, 'Harpa'); }
   { const s = onArc(7.6, -64); input(p, 'mic_condensador', s.x, s.y, 'Celesta'); }
 
+  // Solista à esquerda do regente, com microfone e retorno.
+  place(p, 'musico', -2, 0.5, 0, 'Solista');
+  input(p, 'mic_vocal', -2, 1.05, 'Solista');
+  mix(p, 'monitor', -2, -0.25, 'Solista', 180);
+  mix(p, 'monitor', 0.9, -0.2, 'Regente', 180);
+
+  // Reforço: line array e sub em cada lado da boca, front fills na beira do proscênio.
+  for (const sx of [-1, 1]) {
+    place(p, 'line_array', sx * 8.4, 0.5, 0, sx < 0 ? 'P.A. L' : 'P.A. R');
+    place(p, 'subwoofer', sx * 8.4, 1.4, 0, 'Sub');
+    for (const x of [2, 5.5]) place(p, 'front_fill', sx * x, 1.75, 0, 'Front fill');
+    mix(p, 'side_fill', sx * 10.5, -5.5, sx < 0 ? 'Side L' : 'Side R', sx * 90);
+  }
+
   place(p, 'stage_box', 8.5, -4, 0, 'Stage box');
+  place(p, 'mesa_monitor', -10.5, -9.5, 90, 'Monitor');
   place(p, 'ponto_ac', 8.5, -8, 0, '220 V');
   place(p, 'mesa_foh', -1, 12, 0, 'Gravação / reforço');
   place(p, 'mesa_luz', 1.5, 12, 0, 'Luz');
@@ -312,5 +327,5 @@ export const TEMPLATES: ProjectTemplate[] = [
   { id: 'banda', name: 'Banda de 4 peças', description: 'Backline, 12 canais de input, 4 mixes de monitor, P.A. e luz de show.', build: banda },
   { id: 'festival', name: 'Festival', description: 'Três treliças com moving heads, P.A. com subs, fills, delay e house mix.', build: festival },
   { id: 'corporativo', name: 'Corporativo', description: 'Púlpito, microfones sem fio, luz de rosto e backdrop.', build: corporativo },
-  { id: 'orquestra', name: 'Orquestra sinfônica', description: 'Cerca de 70 músicos em arcos em volta do pódio, naipes como composições, praticáveis, Decca tree e luz de estante.', build: orquestra },
+  { id: 'orquestra', name: 'Orquestra sinfônica', description: 'Cerca de 70 músicos em arcos em volta do pódio, naipes como composições, praticáveis, solista, P.A. com line array, Decca tree e luz de estante.', build: orquestra },
 ];

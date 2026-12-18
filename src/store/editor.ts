@@ -4,6 +4,7 @@ import { catalogItem } from '../catalog/items';
 import type { Camera } from '../domain/geometry';
 import { addObject, applyAutoPatch, newProject, nextInputCh, nextMixN, removeObjects, sizeOf } from '../domain/project';
 import { alignOffsets, minUnits, rotatedBox, unionBox, type AlignMode } from '../domain/align';
+import { arrangedZ, type Arrange } from '../domain/order';
 import { REPEAT_MAX, normalizeAngle, placeInSlot, repeatSlots, slotCount, type RepeatSpec } from '../domain/repeat';
 import { uid, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
 import { findBar, followBar, isBar, snapOnBar, type Bar } from '../domain/snap';
@@ -255,6 +256,21 @@ export function updateLight(ids: string[], patch: Partial<NonNullable<StageObjec
   });
 }
 
+// Frente / trás na planta para a seleção inteira, num passo de desfazer.
+export function arrangeSelection(mode: Arrange): void {
+  const ids = st().selection;
+  if (ids.length === 0) return;
+  st().commit((p) => {
+    const next = arrangedZ(p.objects, new Set(ids), mode);
+    for (const o of p.objects) {
+      const z = next.get(o.id);
+      if (z === undefined) continue;
+      if (z === 0) delete o.z;
+      else o.z = z;
+    }
+  });
+}
+
 export function deleteSelection(): void {
   const ids = st().selection;
   if (ids.length === 0) return;
@@ -344,7 +360,7 @@ export function copySelection(): void {
 function cloneObject(p: Project, src: StageObject, at: Point): StageObject {
   const o = addObject(p, src.catalogId, at);
   const light = o.light && src.light ? { ...src.light, channel: o.light.channel } : o.light;
-  Object.assign(o, { rotation: src.rotation, heightZ: src.heightZ, label: src.label, length: src.length, maxLoadKg: src.maxLoadKg, w: src.w, h: src.h, tall: src.tall, powerW: src.powerW, weightKg: src.weightKg, light });
+  Object.assign(o, { rotation: src.rotation, heightZ: src.heightZ, z: src.z, label: src.label, length: src.length, maxLoadKg: src.maxLoadKg, w: src.w, h: src.h, tall: src.tall, powerW: src.powerW, weightKg: src.weightKg, light });
   return o;
 }
 

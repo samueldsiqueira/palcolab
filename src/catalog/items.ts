@@ -78,7 +78,7 @@ const I = (id: string, name: string, category: string, icon: CatalogItem['icon']
   S(id, name, category, 'box', w, h, powerW, { icon });
 
 const AUDIO: CatalogItem[] = [
-  S('line_array', 'Line array (por lado)', 'P.A.', 'linearray', 1.1, 0.6, 4000, { weightKg: 300 }),
+  S('line_array', 'Line array (por lado)', 'P.A.', 'linearray', 1.1, 0.6, 4000, { weightKg: 300, hang: true }),
   S('subwoofer', 'Subwoofer', 'P.A.', 'sub', 1.1, 0.8, 2000, { weightKg: 60 }),
   S('front_fill', 'Front fill', 'P.A.', 'speaker', 0.5, 0.35, 500),
   S('out_fill', 'Out fill', 'P.A.', 'speaker', 0.6, 0.45, 1000),

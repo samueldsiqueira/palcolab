@@ -46,6 +46,8 @@ export const ObjectSchema = z.object({
   parentId: z.string().nullable(),
   // Composição: itens com o mesmo groupId são selecionados e movidos juntos.
   groupId: z.string().optional(),
+  // Ordem na planta: maior fica por cima. Sem valor vale 0.
+  z: z.number().int().optional(),
   label: z.string(),
   // Estrutura: comprimento em metros e carga máxima em kg.
   length: z.number().optional(),

@@ -7,7 +7,8 @@ import { addDefaultRig } from '../domain/rig';
 import type { Meta, Project, StageObject } from '../domain/schema';
 import { readBackground } from '../export/files';
 import { REPEAT_MAX, slotCount, type RepeatSpec } from '../domain/repeat';
-import { canRepeat, deleteSelection, groupIdsOf, groupSelection, repeatSelection, rotateObject, rotateSelection, setLayer, ungroupSelection, updateLight, updateObject, useEditor } from '../store/editor';
+import { zOf, type Arrange } from '../domain/order';
+import { arrangeSelection, canRepeat, deleteSelection, groupIdsOf, groupSelection, repeatSelection, rotateObject, rotateSelection, setLayer, ungroupSelection, updateLight, updateObject, useEditor } from '../store/editor';
 import { Field, NumInput, Tabs, TextInput, btnCls, inputCls } from './ui';
 
 type Tab = 'props' | 'layers' | 'stage' | 'project';
@@ -58,6 +59,32 @@ function RotateGroup() {
         <button className={btnCls} onClick={() => rotateSelection(deg)}>Girar {deg}°</button>
       </div>
       <p className="text-[11px] leading-snug text-slate-500">Atalho: R gira 15° no horário, Shift + R no anti-horário.</p>
+    </div>
+  );
+}
+
+// Ordem na planta: o que fica por cima quando dois itens se sobrepõem.
+function OrderRow({ objs }: { objs: StageObject[] }) {
+  const zs = objs.map(zOf);
+  const same = zs.every((v) => v === zs[0]);
+  const ids = objs.map((o) => o.id);
+  const setZ = (v: number) => commit((d) => { for (const o of d.objects) if (ids.includes(o.id)) { if (v === 0) delete o.z; else o.z = v; } });
+  const b = (mode: Arrange, label: string, title: string) => <button className={btnCls} title={title} onClick={() => arrangeSelection(mode)}>{label}</button>;
+  return (
+    <div className="space-y-1">
+      <p className="text-[10px] uppercase tracking-wide text-slate-400">Ordem na planta</p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {b('back', '⤓ Trás', 'Enviar para trás de tudo (Ctrl + Shift + [)')}
+        {b('down', '↓ Descer', 'Descer um nível (Ctrl + [)')}
+        {b('up', '↑ Subir', 'Subir um nível (Ctrl + ])')}
+        {b('front', '⤒ Frente', 'Trazer para a frente de tudo (Ctrl + Shift + ])')}
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] text-slate-400">Nível</span>
+        <NumInput className={`${inputCls} w-20`} value={same ? zs[0] : 0} step={1} onCommit={(v) => setZ(Math.round(v))} />
+        {!same && <span className="text-[11px] text-slate-500">níveis diferentes</span>}
+      </div>
+      <p className="text-[11px] leading-snug text-slate-500">Nível maior fica por cima. Varas e treliças ficam sempre acima do chão, com o que está pendurado nelas junto; o nível vale dentro de cada altura.</p>
     </div>
   );
 }
@@ -126,6 +153,7 @@ function Props() {
         </div>
         <p className="text-[11px] leading-snug text-slate-500">Clique em qualquer peça de uma composição para pegar todas e arrastar juntas. Alt + clique pega só a peça.</p>
         <RotateGroup />
+        <OrderRow objs={objs} />
         {lights.length > 0 && <><p className="text-[10px] uppercase text-slate-400">Aplicar a {lights.length} aparelho(s) de luz</p><LightFields ids={lights.map((o) => o.id)} o={lights[0]} /></>}
         <RepeatPanel objs={objs} />
         <button className={btnCls} onClick={deleteSelection}>Remover selecionados</button>
@@ -190,6 +218,7 @@ function Props() {
           )}
         </div>
       )}
+      <OrderRow objs={objs} />
       {o.light && <><hr className="border-slate-700" /><LightFields ids={[o.id]} o={o} /></>}
       {input && (
         <>

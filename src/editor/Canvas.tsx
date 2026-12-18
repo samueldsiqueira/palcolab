@@ -6,7 +6,8 @@ import { buildStage, stageBounds, type ShapeStyle, type StageShape } from '../ca
 import type { CatalogItem } from '../catalog/types';
 import { boundsOf, distance, fitCamera, screenToWorld, zoomAt, type Bounds } from '../domain/geometry';
 import { badgeOf, sizeOf } from '../domain/project';
-import { LAYER_IDS, type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
+import { drawOrder } from '../domain/order';
+import { type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
 import { canResize, dragBy, dragEnd, dropItem, eraseBegin, eraseObject, finishResize, pickObject, placeText, poseObject, resizeObject, rotateObject, useEditor, withGroups } from '../store/editor';
 import { drawItem, onIconLoad } from './symbols';
 
@@ -204,7 +205,7 @@ export default function Canvas() {
   const visible = useMemo(() => new Set<LayerId>(exportLayers ?? project.layers.filter((l) => l.visible).map((l) => l.id)), [exportLayers, project.layers]);
   const locked = useMemo(() => new Set(project.layers.filter((l) => l.locked).map((l) => l.id)), [project.layers]);
   const ordered = useMemo(
-    () => [...project.objects].filter((o) => visible.has(o.layerId)).sort((a, b) => LAYER_IDS.indexOf(a.layerId) - LAYER_IDS.indexOf(b.layerId) || Number(b.length !== undefined) - Number(a.length !== undefined)),
+    () => drawOrder(project.objects.filter((o) => visible.has(o.layerId))),
     [project.objects, visible],
   );
 

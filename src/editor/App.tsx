@@ -4,7 +4,7 @@ import type { Project } from '../domain/schema';
 import { exportJSON, exportPNG, readProjectFile } from '../export/files';
 import { exportRiderPDF } from '../export/pdf';
 import { minUnits, type AlignMode } from '../domain/align';
-import { alignableCount, alignSelection, copySelection, deleteSelection, nudge, paste, rotateSelection, useEditor, type Tool } from '../store/editor';
+import { alignableCount, alignSelection, arrangeSelection, copySelection, deleteSelection, nudge, paste, rotateSelection, useEditor, type Tool } from '../store/editor';
 import { loadLast, saveProject, startAutosave } from '../store/persistence';
 import BottomPanel from './BottomPanel';
 import Canvas, { COARSE, fitView } from './Canvas';
@@ -196,6 +196,11 @@ export default function App() {
       else if (mod && k === 'c') copySelection();
       else if (mod && k === 'x') { copySelection(); deleteSelection(); }
       else if (mod && k === 'v') paste();
+      else if (mod && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+        e.preventDefault();
+        const up = e.code === 'BracketRight';
+        arrangeSelection(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down');
+      }
       else if (mod && k === 'd') { e.preventDefault(); copySelection(); paste(); }
       else if (mod && k === 'a') { e.preventDefault(); const locked = new Set(s.project.layers.filter((l) => l.locked || !l.visible).map((l) => l.id)); s.select(s.project.objects.filter((o) => !locked.has(o.layerId)).map((o) => o.id)); }
       else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelection();
