@@ -8,7 +8,7 @@ export type SymbolId =
   | 'console' | 'rack' | 'box' | 'power'
   | 'linearray' | 'sub' | 'speaker' | 'wedge' | 'iem'
   | 'mic' | 'di' | 'drums' | 'amp' | 'keys' | 'percussion' | 'dj' | 'person'
-  | 'screen' | 'pulpit' | 'text';
+  | 'screen' | 'pulpit' | 'chair' | 'podium' | 'text';
 
 export interface Mode {
   name: string;

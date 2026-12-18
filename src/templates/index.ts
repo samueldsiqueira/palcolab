@@ -1,5 +1,6 @@
 import { addObject, applyAutoPatch, newProject } from '../domain/project';
-import type { Project, StageObject } from '../domain/schema';
+import { normalizeAngle, placeInSlot } from '../domain/repeat';
+import { uid, type Project, type StageObject } from '../domain/schema';
 
 export interface ProjectTemplate {
   id: string;
@@ -160,9 +161,156 @@ function corporativo(): Project {
   return p;
 }
 
+// ---------- Orquestra sinfônica ----------
+//
+// Disposição americana em arcos em volta do regente: 1ºs violinos à esquerda da plateia,
+// 2ºs violinos ao lado, violas e violoncelos à direita, contrabaixos atrás dos cellos.
+// Madeiras, metais e percussão em fileiras sobre praticáveis, cada uma mais alta.
+// Cada naipe é uma composição: um clique pega o naipe inteiro.
+
+const PODIUM = { x: 0, y: -0.9 };
+
+// Vaga no arco: R metros do regente, `deg` graus a partir da linha de centro
+// (negativo = esquerda da planta). A frente do item fica virada para o regente.
+const onArc = (R: number, deg: number) => {
+  const a = (deg * Math.PI) / 180;
+  return { x: PODIUM.x + R * Math.sin(a), y: PODIUM.y - R * Math.cos(a), angle: deg };
+};
+
+// `n` ângulos igualmente espaçados de `from` a `to`, começando pela ponta mais afastada do centro
+// (onde senta o chefe de naipe, perto da plateia).
+function spread(from: number, to: number, n: number): number[] {
+  const out = n === 1 ? [(from + to) / 2] : Array.from({ length: n }, (_, i) => from + ((to - from) * i) / (n - 1));
+  return Math.abs(from) >= Math.abs(to) ? out : out.reverse();
+}
+
+type Local = { x: number; y: number };
+
+// Põe um item numa vaga, deslocado no referencial do músico (+Y = para o regente).
+function putAt(p: Project, catalogId: string, R: number, deg: number, local: Local, group: string, label = ''): StageObject {
+  const slot = onArc(R, deg);
+  const at = placeInSlot(local, slot);
+  const o = place(p, catalogId, at.x, at.y, normalizeAngle(slot.angle), label);
+  o.groupId = group;
+  return o;
+}
+
+// Músico: cadeira e instrumento ao lado (ou à frente, nos instrumentos de chão).
+const INSTRUMENT_AT: Record<string, Local> = {
+  violoncelo: { x: 0, y: 0.38 },
+  contrabaixo: { x: 0, y: 0.5 },
+  tuba: { x: 0.38, y: 0.05 },
+};
+function player(p: Project, inst: string, R: number, deg: number, group: string, label: string, stand: boolean): void {
+  putAt(p, 'cadeira', R, deg, { x: 0, y: 0 }, group, label);
+  putAt(p, inst, R, deg, INSTRUMENT_AT[inst] ?? { x: 0.32, y: 0.05 }, group);
+  if (stand) putAt(p, 'estante_partitura', R, deg, { x: 0, y: 0.62 }, group);
+}
+
+// Naipe de cordas em fileiras; uma estante por estante de dois (o "desk"), entre os dois músicos.
+function strings(p: Project, inst: string, abbr: string, from: number, to: number, rows: [number, number][]): void {
+  const group = uid();
+  let n = 1;
+  for (const [R, count] of rows) {
+    const degs = spread(from, to, count);
+    degs.forEach((deg) => player(p, inst, R, deg, group, `${abbr} ${n++}`, false));
+    for (let i = 0; i + 1 < degs.length; i += 2) putAt(p, 'estante_partitura', R, (degs[i] + degs[i + 1]) / 2, { x: 0, y: 0.6 }, group);
+    if (degs.length % 2 === 1) putAt(p, 'estante_partitura', R, degs[degs.length - 1], { x: 0, y: 0.6 }, group);
+  }
+}
+
+// Fileira de sopros: cada músico com estante própria.
+function winds(p: Project, R: number, from: number, to: number, seats: [string, string][]): void {
+  const group = uid();
+  spread(from, to, seats.length).forEach((deg, i) => player(p, seats[i][0], R, deg, group, seats[i][1], true));
+}
+
+// Praticáveis de 2 × 1 m ao longo do arco, para elevar uma fileira.
+function risers(p: Project, R: number, from: number, to: number, label: string): void {
+  const len = (Math.abs(to - from) * Math.PI * R) / 180;
+  const n = Math.max(1, Math.ceil(len / 2));
+  const step = (to - from) / n;
+  // Largura = corda de cada trecho, para os praticáveis fecharem o arco sem sobrar nem encavalar.
+  const w = Math.round(2 * R * Math.sin((Math.abs(step) * Math.PI) / 360) * 100) / 100;
+  for (let i = 0; i < n; i++) {
+    const deg = from + step * (i + 0.5);
+    const s = onArc(R, deg);
+    place(p, 'praticavel_2x1', s.x, s.y, normalizeAngle(deg), i === 0 ? label : '').w = w;
+  }
+}
+
+function orquestra(): Project {
+  const p = newProject('italiano', { width: 18, depth: 13, apron: 2, wings: 3 }, 'Orquestra sinfônica — concerto');
+
+  // Luz: frente sobre a plateia, a pino quente, a pino neutro e contraluz.
+  hang(p, bar(p, 'vara', 4.5, 16, 'Vara de frente (FOH)'), 'elipsoidal_26', 8, { purpose: 'Frontal / regente', color: 'L201', circuit: 'F' });
+  hang(p, bar(p, 'vara', -3, 16, 'Vara 1'), 'fresnel_1k', 8, { purpose: 'Estantes — cordas', color: 'L206', circuit: 'A' });
+  hang(p, bar(p, 'vara', -6.8, 16, 'Vara 2'), 'fresnel_1k', 8, { purpose: 'Estantes — sopros', color: 'L206', circuit: 'B' });
+  hang(p, bar(p, 'vara', -11, 16, 'Vara 3 (contra)'), 'par_led', 8, { purpose: 'Contraluz / concha' });
+
+  // Praticáveis primeiro, para ficarem por baixo dos músicos.
+  risers(p, 7, -26, 26, 'Madeiras +20 cm');
+  risers(p, 8.1, -26, 26, 'Madeiras +40 cm');
+  risers(p, 9.3, -44, 40, 'Metais +60 cm');
+  risers(p, 10.6, -38, 36, 'Percussão +80 cm');
+
+  // Regente.
+  place(p, 'podio_regente', PODIUM.x, PODIUM.y, 0, 'Regente');
+  place(p, 'estante_partitura', PODIUM.x, PODIUM.y - 0.75, 180);
+
+  // Cordas.
+  strings(p, 'violino', 'Vl I', -88, -42, [[3, 3], [4.2, 4], [5.4, 5]]);
+  strings(p, 'violino', 'Vl II', -38, -6, [[3, 3], [4.2, 3], [5.4, 4]]);
+  strings(p, 'viola', 'Vla', 40, 6, [[3, 2], [4.2, 3], [5.4, 3]]);
+  strings(p, 'violoncelo', 'Vc', 88, 44, [[3, 3], [4.3, 3], [5.5, 2]]);
+  strings(p, 'contrabaixo', 'Cb', 86, 52, [[6.7, 4]]);
+
+  // Harpa e celesta atrás dos 1ºs violinos.
+  const extra = uid();
+  putAt(p, 'harpa', 6.7, -80, { x: 0, y: 0.45 }, extra);
+  putAt(p, 'cadeira', 6.7, -80, { x: 0, y: -0.35 }, extra, 'Harpa');
+  putAt(p, 'celesta', 6.9, -64, { x: 0, y: 0.3 }, extra, 'Celesta');
+
+  // Madeiras: flautas e oboés na frente, clarinetes e fagotes atrás.
+  winds(p, 7, -24, 24, [['flautim', 'Flautim'], ['flauta', 'Fl 2'], ['flauta', 'Fl 1'], ['oboe', 'Ob 1'], ['oboe', 'Ob 2'], ['corne_ingles', 'C. ingl.']]);
+  winds(p, 8.1, -24, 24, [['clarone', 'Clarone'], ['clarinete', 'Cl 2'], ['clarinete', 'Cl 1'], ['fagote', 'Fg 1'], ['fagote', 'Fg 2'], ['contrafagote', 'Cfg']]);
+
+  // Metais.
+  winds(p, 9.3, -40, -16, [['trompa', 'Tpa 1'], ['trompa', 'Tpa 2'], ['trompa', 'Tpa 3'], ['trompa', 'Tpa 4']]);
+  winds(p, 9.3, -10, 8, [['trompete', 'Tpt 1'], ['trompete', 'Tpt 2'], ['trompete', 'Tpt 3']]);
+  winds(p, 9.3, 14, 36, [['trombone', 'Tbn 1'], ['trombone', 'Tbn 2'], ['trombone', 'Tbn 3'], ['tuba', 'Tuba']]);
+
+  // Percussão na fileira do fundo.
+  const perc = uid();
+  for (const [inst, deg, label] of [
+    ['sinos_tubulares', -34, 'Sinos'], ['pratos', -24, 'Pratos'], ['bumbo_sinfonico', -13, 'Bumbo'],
+    ['timpanos', 0, 'Tímpanos'], ['caixa_clara', 12, 'Caixa'], ['glockenspiel', 20, 'Glock.'], ['vibrafone', 30, 'Vibrafone'],
+  ] as const) putAt(p, inst, 10.6, deg, { x: 0, y: 0 }, perc, label);
+
+  // Captação para gravação e reforço discreto.
+  input(p, 'mic_condensador', -1, -2.1, 'Decca tree L');
+  input(p, 'mic_condensador', 0, -2.6, 'Decca tree C');
+  input(p, 'mic_condensador', 1, -2.1, 'Decca tree R');
+  input(p, 'mic_condensador', -7.2, -2.5, 'Outrigger L');
+  input(p, 'mic_condensador', 7.2, -2.5, 'Outrigger R');
+  for (const [deg, name] of [[-12, 'Madeiras L'], [12, 'Madeiras R']] as const) { const s = onArc(7.55, deg); input(p, 'mic_condensador', s.x, s.y, name); }
+  for (const [deg, name] of [[-28, 'Trompas'], [0, 'Metais']] as const) { const s = onArc(9.95, deg); input(p, 'mic_condensador', s.x, s.y, name); }
+  { const s = onArc(11.6, 0); input(p, 'mic_overhead', s.x, s.y, 'Tímpanos'); }
+  { const s = onArc(7.5, -86); input(p, 'mic_condensador', s.x, s.y, 'Harpa'); }
+  { const s = onArc(7.6, -64); input(p, 'mic_condensador', s.x, s.y, 'Celesta'); }
+
+  place(p, 'stage_box', 8.5, -4, 0, 'Stage box');
+  place(p, 'ponto_ac', 8.5, -8, 0, '220 V');
+  place(p, 'mesa_foh', -1, 12, 0, 'Gravação / reforço');
+  place(p, 'mesa_luz', 1.5, 12, 0, 'Luz');
+  applyAutoPatch(p);
+  return p;
+}
+
 export const TEMPLATES: ProjectTemplate[] = [
   { id: 'teatro', name: 'Teatro italiano básico', description: '4 varas, geral frontal, a pino, cor e contraluz.', build: teatro },
   { id: 'banda', name: 'Banda de 4 peças', description: 'Backline, 12 canais de input, 4 mixes de monitor, P.A. e luz de show.', build: banda },
   { id: 'festival', name: 'Festival', description: 'Três treliças com moving heads, P.A. com subs, fills, delay e house mix.', build: festival },
   { id: 'corporativo', name: 'Corporativo', description: 'Púlpito, microfones sem fio, luz de rosto e backdrop.', build: corporativo },
+  { id: 'orquestra', name: 'Orquestra sinfônica', description: 'Cerca de 70 músicos em arcos em volta do pódio, naipes como composições, praticáveis, Decca tree e luz de estante.', build: orquestra },
 ];

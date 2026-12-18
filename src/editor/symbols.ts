@@ -88,6 +88,17 @@ export function drawSymbol(c: Ctx, symbol: SymbolId, w: number, h: number, fill:
     case 'person': c.beginPath(); c.ellipse(0, 0, w / 2, h * 0.28, 0, 0, Math.PI * 2); c.fill(); c.stroke(); circ(c, 0, 0, m * 0.22); break;
     case 'screen': box(c, x, -Math.max(h, lw * 4) / 2, w, Math.max(h, lw * 4)); break;
     case 'pulpit': poly(c, [-w * 0.5, y, w * 0.5, y, w * 0.35, y + h, -w * 0.35, y + h]); break;
+    // Cadeira: assento com o encosto atrás (lado oposto à frente, que aponta para +Y).
+    case 'chair':
+      box(c, x + w * 0.08, y + h * 0.2, w * 0.84, h * 0.76);
+      c.save(); c.fillStyle = INK; c.fillRect(x, y, w, h * 0.16); c.restore();
+      break;
+    // Pódio do regente: tablado com guarda-corpo atrás e nas laterais; o regente olha para -Y.
+    case 'podium':
+      box(c, x, y, w, h);
+      c.save(); c.lineWidth = lw * 2.5; seg(c, x + w * 0.1, y + h * 0.35, x + w * 0.1, y + h * 0.9, x + w * 0.9, y + h * 0.9, x + w * 0.9, y + h * 0.35); c.restore();
+      dot(c, 0, y + h * 0.4, m * 0.08);
+      break;
     case 'text': break;
   }
   c.restore();
