@@ -219,6 +219,20 @@ export function rotateSelection(deg: number): void {
   });
 }
 
+// Alça de giro com vários itens: o Transformer move e gira cada nó em volta do centro do conjunto;
+// aqui só se grava a pose que ele calculou (sem histórico: o checkpoint vem no início do gesto).
+export function poseObject(id: string, x: number, y: number, rotation: number): void {
+  st().apply((p) => {
+    const o = p.objects.find((k) => k.id === id);
+    if (!o) return;
+    const before = asBar(o);
+    o.x = x;
+    o.y = y;
+    o.rotation = normalizeAngle(rotation);
+    if (isBar(o)) for (const k of p.objects) if (k.parentId === id) Object.assign(k, followBar(before, asBar(o), k));
+  });
+}
+
 export function updateObject(id: string, patch: Partial<StageObject>): void {
   st().commit((p) => {
     const o = p.objects.find((x) => x.id === id);

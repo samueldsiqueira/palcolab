@@ -7,7 +7,7 @@ import type { CatalogItem } from '../catalog/types';
 import { boundsOf, distance, fitCamera, screenToWorld, zoomAt, type Bounds } from '../domain/geometry';
 import { badgeOf, sizeOf } from '../domain/project';
 import { LAYER_IDS, type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
-import { canResize, dragBy, dragEnd, dropItem, eraseBegin, eraseObject, finishResize, pickObject, placeText, resizeObject, rotateObject, useEditor, withGroups } from '../store/editor';
+import { canResize, dragBy, dragEnd, dropItem, eraseBegin, eraseObject, finishResize, pickObject, placeText, poseObject, resizeObject, rotateObject, useEditor, withGroups } from '../store/editor';
 import { drawItem, onIconLoad } from './symbols';
 
 export const DRAG_MIME = 'application/x-palcolab-item';
@@ -263,9 +263,10 @@ export default function Canvas() {
     const tr = trRef.current;
     const stage = stageRef.current;
     if (!tr || !stage) return;
-    const one = selection.length === 1 && !exportLayers && tool === 'select' ? project.objects.find((o) => o.id === selection[0]) : undefined;
-    const node = one && !locked.has(one.layerId) && visible.has(one.layerId) ? stage.findOne(`#${one.id}`) : undefined;
-    tr.nodes(node ? [node] : []);
+    // Um item: alças de tamanho e giro. Vários (ou uma composição): só a alça de giro do conjunto.
+    const picked = !exportLayers && tool === 'select' ? project.objects.filter((o) => selection.includes(o.id) && !locked.has(o.layerId) && visible.has(o.layerId)) : [];
+    const nodes = picked.length === selection.length ? picked.map((o) => stage.findOne(`#${o.id}`)).filter((n): n is Konva.Node => !!n) : [];
+    tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
   }, [selection, project.objects, locked, visible, exportLayers, tool]);
 
@@ -516,7 +517,9 @@ export default function Canvas() {
             ref={trRef}
             resizeEnabled={resizable}
             enabledAnchors={anchors}
-            borderEnabled={false}
+            borderEnabled={selection.length > 1}
+            borderStroke="#2563eb"
+            borderDash={[4, 4]}
             rotationSnaps={[0, 45, 90, 135, 180, -45, -90, -135, -180]}
             rotationSnapTolerance={4}
             anchorSize={COARSE ? 20 : 9}
@@ -525,6 +528,7 @@ export default function Canvas() {
             onTransformStart={() => useEditor.getState().checkpoint()}
             onTransform={(e) => {
               const node = e.target;
+              if (selection.length > 1) { poseObject(node.id(), node.x(), node.y(), node.rotation()); return; }
               const sx = node.scaleX();
               const sy = node.scaleY();
               if (Math.abs(sx - 1) > 1e-6 || Math.abs(sy - 1) > 1e-6) {
