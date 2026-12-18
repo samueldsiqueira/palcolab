@@ -9,6 +9,7 @@ import { badgeOf, sizeOf } from '../domain/project';
 import { drawOrder } from '../domain/order';
 import { type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
 import { canResize, dragBy, dragEnd, dropItem, eraseBegin, eraseObject, finishResize, pickObject, placeText, poseObject, resizeObject, rotateObject, useEditor, withGroups } from '../store/editor';
+import ContextMenu, { type MenuAt } from './ContextMenu';
 import { drawItem, onIconLoad } from './symbols';
 
 export const DRAG_MIME = 'application/x-palcolab-item';
@@ -24,6 +25,16 @@ const MIN_ICON_PX = 18;
 // Navegadores disparam eventos de mouse simulados logo após um toque; este relógio serve para ignorá-los.
 let touchedAt = 0;
 const afterTouch = () => Date.now() - touchedAt < 700;
+
+// Id do item sob o ponteiro: o grupo com id que contém a forma clicada.
+function objIdOf(node: Konva.Node | null): string | null {
+  let n: Konva.Node | null = node;
+  while (n && n.getClassName() !== 'Stage') {
+    if (n.getClassName() === 'Group' && n.id()) return n.id();
+    n = n.getParent();
+  }
+  return null;
+}
 
 // Cursor da borracha: o desenho do botão, com o ponto ativo na ponta de baixo.
 const ERASER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="white" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 15.5 13 6l5 5-9.5 9.5H6z"/><path d="M8.5 10.5l5 5" fill="none"/></svg>';
@@ -200,6 +211,10 @@ export default function Canvas() {
   const [measure, setMeasure] = useState<{ a: Point; b: Point | null } | null>(null);
   const [poly, setPoly] = useState<Point[]>([]);
   const [marquee, setMarquee] = useState<{ a: Point; b: Point } | null>(null);
+  // Menu de contexto: botão direito sem arrastar, ou toque longo.
+  const [menu, setMenu] = useState<(MenuAt & { touch: boolean }) | null>(null);
+  const rightDown = useRef<{ x: number; y: number; id: string | null } | null>(null);
+  const longPress = useRef<{ timer: number; x: number; y: number } | null>(null);
 
   const shapes = useMemo(() => buildStage(project.stage), [project.stage]);
   const visible = useMemo(() => new Set<LayerId>(exportLayers ?? project.layers.filter((l) => l.visible).map((l) => l.id)), [exportLayers, project.layers]);
@@ -341,9 +356,24 @@ export default function Canvas() {
     } else if (tool === 'polygon') setPoly([...poly, snapPt(w)]);
   };
 
+  // Abre o menu sobre um item (que vira a seleção, se ainda não for) ou sobre o vazio.
+  const openMenu = (client: Point, id: string | null, touchMenu: boolean) => {
+    if (tool !== 'select' || exportLayers) return;
+    const r = boxRef.current?.getBoundingClientRect();
+    if (!r) return;
+    if (id && !useEditor.getState().selection.includes(id)) pickObject(id, 'replace');
+    setMarquee(null);
+    setMenu({ client, world: screenToWorld(cam, { x: client.x - r.left, y: client.y - r.top }), onItem: !!id, touch: touchMenu });
+  };
+  const cancelLongPress = () => {
+    if (longPress.current) window.clearTimeout(longPress.current.timer);
+    longPress.current = null;
+  };
+
   const onMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     if (afterTouch()) return;
     const b = e.evt.button;
+    if (b === 2) rightDown.current = { x: e.evt.clientX, y: e.evt.clientY, id: objIdOf(e.target) };
     if (b === 1 || b === 2 || (b === 0 && (space || tool === 'pan'))) { pan.current = { x: e.evt.clientX, y: e.evt.clientY }; return; }
     if (b !== 0) return;
     if (tool === 'erase') {
@@ -368,6 +398,7 @@ export default function Canvas() {
     const pts = touchPts(e.evt);
     const t = touch.current;
     if (pts.length >= 2) {
+      cancelLongPress();
       // Segundo dedo encerra a borracha: o que já saiu fica no mesmo passo de desfazer.
       erasing.current = null;
       setPinching(true);
@@ -375,6 +406,23 @@ export default function Canvas() {
       return;
     }
     if (pts.length === 0) return;
+    cancelLongPress();
+    if (tool === 'select') {
+      const touch0 = e.evt.touches[0];
+      const client = { x: touch0.clientX, y: touch0.clientY };
+      const id = objIdOf(e.target);
+      longPress.current = {
+        x: pts[0].x, y: pts[0].y,
+        timer: window.setTimeout(() => {
+          longPress.current = null;
+          if (id) stageRef.current?.findOne(`#${id}`)?.stopDrag();
+          // O dedo ainda está na tela: soltar não deve limpar a seleção nem mover a planta.
+          touch.current.mode = null;
+          touchedAt = Date.now();
+          openMenu(client, id, true);
+        }, 500),
+      };
+    }
     const w = screenToWorld(cam, pts[0]);
     setCursor(w);
     if (tool === 'erase') eraseStart(pts[0]);
@@ -389,6 +437,8 @@ export default function Canvas() {
     const pts = touchPts(e.evt);
     const t = touch.current;
     const c = useEditor.getState().camera;
+    const lp = longPress.current;
+    if (lp && (pts.length !== 1 || Math.hypot(pts[0].x - lp.x, pts[0].y - lp.y) > 8)) cancelLongPress();
     if (t.mode === 'pinch' && pts.length >= 2) {
       const m = mid(pts[0], pts[1]);
       const d = distance(pts[0], pts[1]);
@@ -410,6 +460,7 @@ export default function Canvas() {
     const pts = touchPts(e.evt);
     const t = touch.current;
     erasing.current = null;
+    cancelLongPress();
     if (pts.length === 0) {
       if (t.mode === 'pan' && !t.moved && tool === 'text') {
         askText(screenToWorld(cam, { x: t.x, y: t.y }));
@@ -436,7 +487,11 @@ export default function Canvas() {
     if (marquee) setMarquee({ a: marquee.a, b: w });
   };
 
-  const onMouseUp = () => {
+  const onMouseUp = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const rd = rightDown.current;
+    rightDown.current = null;
+    // Botão direito solto quase no mesmo lugar: menu. Arrastado: era só mover a planta.
+    if (rd && e.evt.button === 2 && e.type === 'mouseup' && Math.hypot(e.evt.clientX - rd.x, e.evt.clientY - rd.y) < 4) openMenu({ x: e.evt.clientX, y: e.evt.clientY }, rd.id, false);
     pan.current = null;
     erasing.current = null;
     if (!marquee) return;
@@ -549,6 +604,7 @@ export default function Canvas() {
           />
         </Layer>
       </Stage>
+      {menu && <ContextMenu at={menu} touch={menu.touch} onFit={fitView} onClose={() => setMenu(null)} />}
       {!exportLayers && (
         <div className="pointer-events-none absolute bottom-2 left-2 right-2 flex flex-wrap items-end gap-2 text-[11px] text-slate-600">
           <div className="rounded bg-white/90 px-2 py-1 shadow-sm">

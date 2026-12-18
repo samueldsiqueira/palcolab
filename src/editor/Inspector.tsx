@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { catalogItem } from '../catalog/items';
 import { STAGE_TEMPLATES, defaultParams, stageTemplate } from '../catalog/stages';
 import { barName } from '../domain/loads';
@@ -9,6 +9,7 @@ import { readBackground } from '../export/files';
 import { REPEAT_MAX, slotCount, type RepeatSpec } from '../domain/repeat';
 import { zOf, type Arrange } from '../domain/order';
 import { arrangeSelection, canRepeat, deleteSelection, groupIdsOf, groupSelection, repeatSelection, rotateObject, rotateSelection, setLayer, ungroupSelection, updateLight, updateObject, useEditor } from '../store/editor';
+import { OPEN_ITEM_PANEL, takeRepeatRequest } from './ContextMenu';
 import { Field, NumInput, Tabs, TextInput, btnCls, inputCls } from './ui';
 
 type Tab = 'props' | 'layers' | 'stage' | 'project';
@@ -93,12 +94,22 @@ function RepeatPanel({ objs }: { objs: StageObject[] }) {
   const [spec, setSpec] = useState<RepeatSpec>({ perRow: 8, rows: 1, shape: 'arco', spacing: 1, rowGap: 1.2, radius: 3, dir: 1 });
   const [prefix, setPrefix] = useState('');
   const set = (patch: Partial<RepeatSpec>) => setSpec((s) => ({ ...s, ...patch }));
+  // "Repetir…" do menu de contexto abre este bloco e rola até ele.
+  const box = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    // Espera a gaveta ou a aba aparecer.
+    const show = () => window.setTimeout(() => { if (box.current) { box.current.open = true; box.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } }, 80);
+    if (takeRepeatRequest()) show();
+    const open = () => { if (takeRepeatRequest()) show(); };
+    window.addEventListener(OPEN_ITEM_PANEL, open);
+    return () => window.removeEventListener(OPEN_ITEM_PANEL, open);
+  }, []);
   if (!canRepeat(objs)) return null;
   const n = slotCount(spec);
   const total = n * objs.length;
   const tooMany = total > REPEAT_MAX;
   return (
-    <details className="rounded bg-slate-900/60 p-2">
+    <details ref={box} className="rounded bg-slate-900/60 p-2">
       <summary className="cursor-pointer text-xs font-semibold text-slate-100">Repetir em fileira ou arco</summary>
       <div className="mt-2 space-y-2">
         <p className="text-[11px] leading-snug text-slate-400">
@@ -351,6 +362,11 @@ function ProjectPanel() {
 
 export default function Inspector() {
   const [tab, setTab] = useState<Tab>('props');
+  useEffect(() => {
+    const open = () => setTab('props');
+    window.addEventListener(OPEN_ITEM_PANEL, open);
+    return () => window.removeEventListener(OPEN_ITEM_PANEL, open);
+  }, []);
   return (
     <aside className="flex w-72 shrink-0 flex-col border-l border-slate-700 bg-slate-800">
       <Tabs tabs={[['props', 'Item'], ['layers', 'Camadas'], ['stage', 'Palco'], ['project', 'Projeto']]} value={tab} onChange={setTab} />

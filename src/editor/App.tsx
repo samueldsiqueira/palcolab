@@ -4,10 +4,11 @@ import type { Project } from '../domain/schema';
 import { exportJSON, exportPNG, readProjectFile } from '../export/files';
 import { exportRiderPDF } from '../export/pdf';
 import { minUnits, type AlignMode } from '../domain/align';
-import { alignableCount, alignSelection, arrangeSelection, copySelection, deleteSelection, nudge, paste, rotateSelection, useEditor, type Tool } from '../store/editor';
+import { alignableCount, alignSelection, arrangeSelection, copySelection, deleteSelection, nudge, paste, rotateSelection, selectAll, useEditor, type Tool } from '../store/editor';
 import { loadLast, saveProject, startAutosave } from '../store/persistence';
 import BottomPanel from './BottomPanel';
 import Canvas, { COARSE, fitView } from './Canvas';
+import { OPEN_ITEM_PANEL } from './ContextMenu';
 import { ICONS, type IconName } from './icons';
 import Inspector from './Inspector';
 import { InstallButton } from './install';
@@ -175,6 +176,13 @@ export default function App() {
   const [panel, setPanel] = useState<Panel>(null);
   const selected = useEditor((s) => s.selection.length);
 
+  // Menu de contexto pede o painel do item: em tela estreita ele é uma gaveta fechada.
+  useEffect(() => {
+    const open = () => { if (!wide) setPanel('item'); };
+    window.addEventListener(OPEN_ITEM_PANEL, open);
+    return () => window.removeEventListener(OPEN_ITEM_PANEL, open);
+  }, [wide]);
+
   useEffect(() => {
     let stop = () => {};
     loadLast().then((p) => p, () => null).then((p) => {
@@ -202,7 +210,7 @@ export default function App() {
         arrangeSelection(e.shiftKey ? (up ? 'front' : 'back') : up ? 'up' : 'down');
       }
       else if (mod && k === 'd') { e.preventDefault(); copySelection(); paste(); }
-      else if (mod && k === 'a') { e.preventDefault(); const locked = new Set(s.project.layers.filter((l) => l.locked || !l.visible).map((l) => l.id)); s.select(s.project.objects.filter((o) => !locked.has(o.layerId)).map((o) => o.id)); }
+      else if (mod && k === 'a') { e.preventDefault(); selectAll(); }
       else if (e.key === 'Delete' || e.key === 'Backspace') deleteSelection();
       else if (e.key.startsWith('Arrow')) {
         e.preventDefault();

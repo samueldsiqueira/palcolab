@@ -271,6 +271,19 @@ export function arrangeSelection(mode: Arrange): void {
   });
 }
 
+// Solta da vara os aparelhos escolhidos; ficam no chão, no mesmo lugar.
+export function unhangSelection(): void {
+  const ids = new Set(st().selection);
+  st().commit((p) => { for (const o of p.objects) if (ids.has(o.id) && o.parentId) o.parentId = null; });
+}
+
+// Tudo o que está em camada visível e livre.
+export function selectAll(): void {
+  const { project } = st();
+  const off = new Set(project.layers.filter((l) => l.locked || !l.visible).map((l) => l.id));
+  st().select(project.objects.filter((o) => !off.has(o.layerId)).map((o) => o.id));
+}
+
 export function deleteSelection(): void {
   const ids = st().selection;
   if (ids.length === 0) return;
@@ -364,7 +377,21 @@ function cloneObject(p: Project, src: StageObject, at: Point): StageObject {
   return o;
 }
 
+export const hasClipboard = (): boolean => clipboard.length > 0;
+
 export function paste(offset = 0.5): void {
+  pasteBy(offset, offset);
+}
+
+// Cola com o centro do que foi copiado no ponto dado (menu do botão direito no vazio).
+export function pasteAt(at: Point): void {
+  if (clipboard.length === 0) return;
+  const cx = clipboard.reduce((s, o) => s + o.x, 0) / clipboard.length;
+  const cy = clipboard.reduce((s, o) => s + o.y, 0) / clipboard.length;
+  pasteBy(at.x - cx, at.y - cy);
+}
+
+function pasteBy(dx: number, dy: number): void {
   if (clipboard.length === 0) return;
   const ids: string[] = [];
   st().commit((p) => {
@@ -373,7 +400,7 @@ export function paste(offset = 0.5): void {
     const groups = new Map<string, string>();
     const sorted = [...clipboard].sort((a, b) => Number(!isBar(a)) - Number(!isBar(b)));
     for (const src of sorted) {
-      const o = cloneObject(p, src, { x: src.x + offset, y: src.y + offset });
+      const o = cloneObject(p, src, { x: src.x + dx, y: src.y + dy });
       map.set(src.id, o.id);
       o.parentId = src.parentId ? (map.get(src.parentId) ?? src.parentId) : null;
       if (src.groupId) {
