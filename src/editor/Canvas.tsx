@@ -7,7 +7,7 @@ import type { CatalogItem } from '../catalog/types';
 import { boundsOf, distance, fitCamera, screenToWorld, zoomAt, type Bounds } from '../domain/geometry';
 import { badgeOf, sizeOf } from '../domain/project';
 import { LAYER_IDS, type Background, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
-import { canResize, dragBy, dragEnd, dropItem, finishResize, pickObject, resizeObject, rotateObject, useEditor, withGroups } from '../store/editor';
+import { canResize, dragBy, dragEnd, dropItem, eraseBegin, eraseObject, finishResize, pickObject, placeText, resizeObject, rotateObject, useEditor, withGroups } from '../store/editor';
 import { drawItem, onIconLoad } from './symbols';
 
 export const DRAG_MIME = 'application/x-palcolab-item';
@@ -23,6 +23,10 @@ const MIN_ICON_PX = 18;
 // Navegadores disparam eventos de mouse simulados logo após um toque; este relógio serve para ignorá-los.
 let touchedAt = 0;
 const afterTouch = () => Date.now() - touchedAt < 700;
+
+// Cursor da borracha: o desenho do botão, com o ponto ativo na ponta de baixo.
+const ERASER_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="white" stroke="#0f172a" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 15.5 13 6l5 5-9.5 9.5H6z"/><path d="M8.5 10.5l5 5" fill="none"/></svg>';
+const ERASER_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(ERASER_SVG)}") 5 19, crosshair`;
 
 const raw = (ctx: unknown) => (ctx as { _context: CanvasRenderingContext2D })._context;
 const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -104,9 +108,10 @@ function BackgroundImage({ bg }: { bg: Background }) {
   return <KImage image={img} x={bg.x} y={bg.y} width={bg.widthM} height={bg.widthM * bg.aspect} opacity={bg.opacity} listening={false} />;
 }
 
-interface ObjProps { o: StageObject; item: CatalogItem; selected: boolean; interactive: boolean; ppm: number }
+// erasable: a borracha acha o item pela área de clique, sem os gestos de seleção e arraste.
+interface ObjProps { o: StageObject; item: CatalogItem; selected: boolean; interactive: boolean; erasable: boolean; ppm: number }
 
-const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: ObjProps) {
+const ObjNode = memo(function ObjNode({ o, item, selected, interactive, erasable, ppm }: ObjProps) {
   const isText = item.symbol === 'text';
   const fontSize = 0.35;
   const own = sizeOf(o);
@@ -129,9 +134,9 @@ const ObjNode = memo(function ObjNode({ o, item, selected, interactive, ppm }: O
       y={o.y}
       rotation={o.rotation}
       draggable={interactive}
-      listening={interactive}
-      onMouseDown={(e) => { if (e.evt.button === 0 && !afterTouch()) pick(e.evt.shiftKey, e.evt.altKey); }}
-      onTouchStart={(e) => { touchedAt = Date.now(); if (e.evt.touches.length === 1) pick(false); }}
+      listening={interactive || erasable}
+      onMouseDown={(e) => { if (interactive && e.evt.button === 0 && !afterTouch()) pick(e.evt.shiftKey, e.evt.altKey); }}
+      onTouchStart={(e) => { touchedAt = Date.now(); if (interactive && e.evt.touches.length === 1) pick(false); }}
       onDragStart={() => useEditor.getState().checkpoint()}
       onDragMove={(e) => {
         // Lê a posição atual do store: dois eventos podem chegar antes do próximo render.
@@ -184,6 +189,8 @@ export default function Canvas() {
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const pan = useRef<Point | null>(null);
+  // Último ponto (pixels da tela) do gesto de borracha em curso; null fora do gesto.
+  const erasing = useRef<Point | null>(null);
   const touch = useRef<{ mode: 'pan' | 'pinch' | null; x: number; y: number; dist: number; moved: boolean }>({ mode: null, x: 0, y: 0, dist: 0, moved: false });
   const [pinching, setPinching] = useState(false);
   const [size, setSize] = useState({ w: 800, h: 600 });
@@ -256,11 +263,11 @@ export default function Canvas() {
     const tr = trRef.current;
     const stage = stageRef.current;
     if (!tr || !stage) return;
-    const one = selection.length === 1 && !exportLayers ? project.objects.find((o) => o.id === selection[0]) : undefined;
+    const one = selection.length === 1 && !exportLayers && tool === 'select' ? project.objects.find((o) => o.id === selection[0]) : undefined;
     const node = one && !locked.has(one.layerId) && visible.has(one.layerId) ? stage.findOne(`#${one.id}`) : undefined;
     tr.nodes(node ? [node] : []);
     tr.getLayer()?.batchDraw();
-  }, [selection, project.objects, locked, visible, exportLayers]);
+  }, [selection, project.objects, locked, visible, exportLayers, tool]);
 
   const worldAt = (): Point => {
     const pos = stageRef.current?.getPointerPosition() ?? { x: 0, y: 0 };
@@ -291,8 +298,36 @@ export default function Canvas() {
     useEditor.getState().setTool('select');
   };
 
-  // Clique ou toque com uma ferramenta ativa (régua, calibrar, polígono).
+  // Borracha: apaga o item sob cada ponto do trajeto entre a posição anterior e a atual,
+  // amostrado a cada 4 px para um arraste rápido não pular peças pequenas.
+  const eraseAt = (pos: Point) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const from = erasing.current ?? pos;
+    const n = Math.max(1, Math.ceil(distance(from, pos) / 4));
+    for (let i = 1; i <= n; i++) {
+      const pt = { x: from.x + ((pos.x - from.x) * i) / n, y: from.y + ((pos.y - from.y) * i) / n };
+      let node: Konva.Node | null = stage.getIntersection(pt);
+      while (node && node !== stage && !(node.getClassName() === 'Group' && node.id())) node = node.getParent();
+      if (node && node !== stage) eraseObject(node.id());
+    }
+    erasing.current = pos;
+  };
+  const eraseStart = (pos: Point) => {
+    eraseBegin();
+    erasing.current = null;
+    eraseAt(pos);
+  };
+
+  const askText = (w: Point) => {
+    const text = window.prompt('Texto da anotação:', '');
+    if (text) placeText(w, text);
+    useEditor.getState().setTool('select');
+  };
+
+  // Clique ou toque com uma ferramenta ativa (régua, calibrar, polígono, texto).
   const toolClick = (w: Point) => {
+    if (tool === 'text') { askText(w); return; }
     if (tool === 'measure' || tool === 'calibrate') {
       if (!measure || measure.b) setMeasure({ a: w, b: null });
       else { setMeasure({ a: measure.a, b: w }); if (tool === 'calibrate') calibrate(measure.a, w); }
@@ -304,6 +339,11 @@ export default function Canvas() {
     const b = e.evt.button;
     if (b === 1 || b === 2 || (b === 0 && (space || tool === 'pan'))) { pan.current = { x: e.evt.clientX, y: e.evt.clientY }; return; }
     if (b !== 0) return;
+    if (tool === 'erase') {
+      const pos = stageRef.current?.getPointerPosition();
+      if (pos) eraseStart(pos);
+      return;
+    }
     const w = worldAt();
     if (tool !== 'select') toolClick(w);
     else if (e.target === stageRef.current) setMarquee({ a: w, b: w });
@@ -321,6 +361,8 @@ export default function Canvas() {
     const pts = touchPts(e.evt);
     const t = touch.current;
     if (pts.length >= 2) {
+      // Segundo dedo encerra a borracha: o que já saiu fica no mesmo passo de desfazer.
+      erasing.current = null;
       setPinching(true);
       Object.assign(t, { mode: 'pinch', ...mid(pts[0], pts[1]), dist: distance(pts[0], pts[1]), moved: true });
       return;
@@ -328,7 +370,10 @@ export default function Canvas() {
     if (pts.length === 0) return;
     const w = screenToWorld(cam, pts[0]);
     setCursor(w);
-    if (tool !== 'select' && tool !== 'pan') toolClick(w);
+    if (tool === 'erase') eraseStart(pts[0]);
+    // Texto: um dedo arrastado move a planta; o toque curto põe a anotação ao soltar (em onTouchEnd).
+    else if (tool === 'text') Object.assign(t, { mode: 'pan', x: pts[0].x, y: pts[0].y, moved: false });
+    else if (tool !== 'select' && tool !== 'pan') toolClick(w);
     else if (e.target === stageRef.current) Object.assign(t, { mode: 'pan', x: pts[0].x, y: pts[0].y, moved: false });
   };
 
@@ -349,15 +394,21 @@ export default function Canvas() {
       t.moved = true;
       setCamera({ ...c, x: c.x + dx, y: c.y + dy });
       Object.assign(t, pts[0]);
-    } else if (pts.length === 1 && tool !== 'select') setCursor(screenToWorld(c, pts[0]));
+    } else if (pts.length === 1 && tool === 'erase' && erasing.current) eraseAt(pts[0]);
+    else if (pts.length === 1 && tool !== 'select') setCursor(screenToWorld(c, pts[0]));
   };
 
   const onTouchEnd = (e: Konva.KonvaEventObject<TouchEvent>) => {
     touchedAt = Date.now();
     const pts = touchPts(e.evt);
     const t = touch.current;
+    erasing.current = null;
     if (pts.length === 0) {
-      if (t.mode === 'pan' && !t.moved) useEditor.getState().select([]);
+      if (t.mode === 'pan' && !t.moved && tool === 'text') {
+        askText(screenToWorld(cam, { x: t.x, y: t.y }));
+        // A caixa de texto segura a página; os eventos de mouse simulados chegam depois dela.
+        touchedAt = Date.now();
+      } else if (t.mode === 'pan' && !t.moved) useEditor.getState().select([]);
       t.mode = null;
       setPinching(false);
     } else if (pts.length === 1 && t.mode === 'pinch') Object.assign(t, { mode: 'pan', ...pts[0], moved: true });
@@ -369,6 +420,10 @@ export default function Canvas() {
       pan.current = { x: e.evt.clientX, y: e.evt.clientY };
       return;
     }
+    if (erasing.current) {
+      const pos = stageRef.current?.getPointerPosition();
+      if (pos) eraseAt(pos);
+    }
     const w = worldAt();
     setCursor(w);
     if (marquee) setMarquee({ a: marquee.a, b: w });
@@ -376,6 +431,7 @@ export default function Canvas() {
 
   const onMouseUp = () => {
     pan.current = null;
+    erasing.current = null;
     if (!marquee) return;
     const b = boundsOf([marquee.a, marquee.b]);
     const tiny = (b.maxX - b.minX) * cam.ppm < 4 && (b.maxY - b.minY) * cam.ppm < 4;
@@ -429,11 +485,12 @@ export default function Canvas() {
   const anchors = !resizable ? [] : single && catalogItem(single.catalogId).resize === 'wh' ? ['middle-left', 'middle-right', 'top-center', 'bottom-center'] : ['middle-left', 'middle-right'];
   const end = measure ? (measure.b ?? cursor) : null;
   const interactiveTool = tool === 'select' && !space && !exportLayers && !pinching;
+  const eraseTool = tool === 'erase' && !space && !exportLayers && !pinching;
   const barPx = [0.5, 1, 2, 5, 10, 20, 50].find((m) => m * cam.ppm >= 60) ?? 50;
-  const hint = tool === 'pan' ? 'Mão: arraste para mover a planta.' : tool === 'measure' ? 'Régua: marque dois pontos.' : tool === 'calibrate' ? 'Calibrar planta: marque dois pontos de distância conhecida.' : tool === 'polygon' ? `Polígono: marque os vértices (${poly.length}).` : COARSE ? 'Um dedo move · pinça dá zoom' : 'Scroll move · Ctrl + scroll dá zoom · Espaço + arrastar move';
+  const hint = tool === 'pan' ? 'Mão: arraste para mover a planta.' : tool === 'measure' ? 'Régua: marque dois pontos.' : tool === 'calibrate' ? 'Calibrar planta: marque dois pontos de distância conhecida.' : tool === 'polygon' ? `Polígono: marque os vértices (${poly.length}).` : tool === 'erase' ? 'Borracha: toque ou arraste sobre os itens para remover.' : tool === 'text' ? 'Texto: toque onde a anotação deve ficar.' : COARSE ? 'Um dedo move · pinça dá zoom' : 'Scroll move · Ctrl + scroll dá zoom · Espaço + arrastar move';
 
   return (
-    <div ref={boxRef} className="relative h-full w-full touch-none select-none overflow-hidden bg-slate-100" style={{ cursor: pan.current ? 'grabbing' : space || tool === 'pan' ? 'grab' : tool === 'select' ? 'default' : 'crosshair' }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={boxRef} className="relative h-full w-full touch-none select-none overflow-hidden bg-slate-100" style={{ cursor: pan.current ? 'grabbing' : space || tool === 'pan' ? 'grab' : tool === 'select' ? 'default' : tool === 'erase' ? ERASER_CURSOR : tool === 'text' ? 'text' : 'crosshair' }} onDrop={onDrop} onDragOver={(e) => e.preventDefault()} onContextMenu={(e) => e.preventDefault()}>
       <Stage ref={stageRef} width={size.w} height={size.h} onMouseDown={onMouseDown} onMouseMove={onMouseMove} onMouseUp={onMouseUp} onMouseLeave={onMouseUp} onWheel={onWheel} onDblClick={() => tool === 'polygon' && finishPolygon()} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
         <Layer>
           <Group x={cam.x} y={cam.y} scaleX={cam.ppm} scaleY={cam.ppm}>
@@ -441,7 +498,7 @@ export default function Canvas() {
             {visible.has('planta') && project.backgrounds.map((bg) => <BackgroundImage key={bg.id} bg={bg} />)}
             {visible.has('palco') && <StageShapes shapes={shapes} ppm={cam.ppm} />}
             {ordered.map((o) => (
-              <ObjNode key={o.id} o={o} item={catalogItem(o.catalogId)} selected={selection.includes(o.id)} interactive={interactiveTool && !locked.has(o.layerId)} ppm={cam.ppm} />
+              <ObjNode key={o.id} o={o} item={catalogItem(o.catalogId)} selected={selection.includes(o.id)} interactive={interactiveTool && !locked.has(o.layerId)} erasable={eraseTool && !locked.has(o.layerId)} ppm={cam.ppm} />
             ))}
             {ordered.map((o) => <Overlay key={o.id} o={o} item={catalogItem(o.catalogId)} badge={badgeOf(project, o)} ppm={cam.ppm} />)}
             {measure && end && (

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { STAGE_TEMPLATES, buildStage, defaultParams, stageBounds } from '../catalog/stages';
 import { CATALOG } from '../catalog/items';
+import { alignOffsets, rotatedBox } from './align';
 import { fitCamera, screenToWorld, worldToScreen, zoomAt } from './geometry';
 import { barLoads, patchRows, powerSummary, warnings } from './loads';
 import { autoPatch, findOverlaps } from './patch';
@@ -12,6 +13,49 @@ import { findBar, followBar, positionAlong, snapOnBar } from './snap';
 import { TEMPLATES } from '../templates';
 
 const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 6);
+
+describe('alinhar e distribuir', () => {
+  const box = (minX: number, minY: number, w: number, h: number) => ({ minX, minY, maxX: minX + w, maxY: minY + h });
+  const units = [
+    { id: 'a', box: box(0, 0, 2, 1) },
+    { id: 'b', box: box(5, 3, 1, 1) },
+    { id: 'c', box: box(2, -2, 1, 3) },
+  ];
+
+  it('alinha bordas e centros pela caixa do conjunto', () => {
+    const left = alignOffsets(units, 'left');
+    close(left.get('b')!.x, -5);
+    close(left.get('c')!.x, -2);
+    expect(left.get('a')).toEqual({ x: 0, y: 0 });
+    const bottom = alignOffsets(units, 'bottom');
+    close(bottom.get('a')!.y, 3);
+    close(bottom.get('c')!.y, 3);
+    const cx = alignOffsets(units, 'centerX');
+    close(cx.get('a')!.x, 2); // centro do conjunto em x = 3
+    close(cx.get('b')!.x, -2.5);
+  });
+
+  it('distribui com vãos iguais e mantém as pontas', () => {
+    const d = alignOffsets(units, 'spreadX'); // ordem por centro: a (1), c (2.5), b (5.5)
+    expect(d.get('a')!.x).toBe(0);
+    close(d.get('b')!.x, 0);
+    // largura livre: 6 - (2 + 1 + 1) = 2 → vão de 1; c começa em 3
+    close(d.get('c')!.x, 1);
+  });
+
+  it('não faz nada sem itens suficientes', () => {
+    expect(alignOffsets(units.slice(0, 1), 'left').size).toBe(0);
+    expect(alignOffsets(units.slice(0, 2), 'spreadY').size).toBe(0);
+  });
+
+  it('caixa de peça girada a 90° troca largura e profundidade', () => {
+    const b = rotatedBox({ x: 1, y: 1 }, 4, 2, 90);
+    close(b.minX, 0);
+    close(b.maxX, 2);
+    close(b.minY, -1);
+    close(b.maxY, 3);
+  });
+});
 
 describe('geometria', () => {
   it('converte metros para pixels e volta', () => {

@@ -3,11 +3,12 @@ import { create } from 'zustand';
 import { catalogItem } from '../catalog/items';
 import type { Camera } from '../domain/geometry';
 import { addObject, applyAutoPatch, newProject, nextInputCh, nextMixN, removeObjects, sizeOf } from '../domain/project';
+import { alignOffsets, minUnits, rotatedBox, unionBox, type AlignMode } from '../domain/align';
 import { REPEAT_MAX, normalizeAngle, placeInSlot, repeatSlots, slotCount, type RepeatSpec } from '../domain/repeat';
 import { uid, type LayerId, type Point, type Project, type StageObject } from '../domain/schema';
 import { findBar, followBar, isBar, snapOnBar, type Bar } from '../domain/snap';
 
-export type Tool = 'select' | 'pan' | 'measure' | 'calibrate' | 'polygon';
+export type Tool = 'select' | 'pan' | 'measure' | 'calibrate' | 'polygon' | 'erase' | 'text';
 
 const HISTORY_LIMIT = 100;
 
@@ -245,6 +246,75 @@ export function deleteSelection(): void {
   if (ids.length === 0) return;
   st().commit((p) => removeObjects(p, ids));
   st().select([]);
+}
+
+// Borracha: cada gesto (do toque/clique até soltar) vira um passo de desfazer só.
+// O checkpoint sai no primeiro item apagado, para um gesto no vazio não criar passo.
+let erasedInGesture = false;
+export function eraseBegin(): void {
+  erasedInGesture = false;
+}
+
+export function eraseObject(id: string): void {
+  const { project, selection } = st();
+  const o = project.objects.find((x) => x.id === id);
+  if (!o) return;
+  const layer = project.layers.find((l) => l.id === o.layerId);
+  if (layer && (layer.locked || !layer.visible)) return;
+  if (!erasedInGesture) { st().checkpoint(); erasedInGesture = true; }
+  st().apply((p) => removeObjects(p, [id]));
+  if (selection.includes(id)) st().select(selection.filter((x) => x !== id));
+}
+
+// Ferramenta Texto: põe uma anotação no ponto, já com o texto digitado.
+export function placeText(at: Point, text: string): void {
+  const value = text.trim();
+  if (!value) return;
+  let id = '';
+  st().commit((p) => {
+    const step = st().gridSnap;
+    const o = addObject(p, 'nota', { x: roundTo(at.x, step), y: roundTo(at.y, step) });
+    o.label = value;
+    id = o.id;
+  });
+  if (id) st().select([id]);
+}
+
+// Unidades da seleção para alinhar: composição inteira ou peça solta.
+// Aparelho preso a uma vara que também está na seleção acompanha a vara e não conta.
+function alignUnits(p: Project, ids: string[]): { id: string; members: string[]; box: ReturnType<typeof unionBox> }[] {
+  const set = new Set(ids);
+  const units = new Map<string, StageObject[]>();
+  for (const o of p.objects) {
+    if (!set.has(o.id) || (o.parentId && set.has(o.parentId))) continue;
+    const key = o.groupId ? `g:${o.groupId}` : o.id;
+    units.set(key, [...(units.get(key) ?? []), o]);
+  }
+  return [...units].map(([id, objs]) => ({
+    id,
+    members: objs.map((o) => o.id),
+    box: unionBox(objs.map((o) => { const s = sizeOf(o); return rotatedBox(o, s.w, s.h, o.rotation); })),
+  }));
+}
+
+export const alignableCount = (p: Project, ids: string[]): number => alignUnits(p, ids).length;
+
+export function alignSelection(mode: AlignMode): void {
+  const ids = st().selection;
+  const units = alignUnits(st().project, ids);
+  if (units.length < minUnits(mode)) return;
+  const offsets = alignOffsets(units, mode);
+  st().commit((p) => {
+    const moved = new Set<string>();
+    for (const u of units) {
+      const d = offsets.get(u.id);
+      if (!d || (Math.abs(d.x) < 1e-9 && Math.abs(d.y) < 1e-9)) continue;
+      translate(p, u.members, d.x, d.y);
+      u.members.forEach((m) => moved.add(m));
+    }
+    // Aparelho alinhado sozinho volta para a vara mais próxima (ou se solta dela).
+    for (const o of p.objects) if (moved.has(o.id) && !isBar(o)) settle(p, o, moved);
+  });
 }
 
 let clipboard: StageObject[] = [];

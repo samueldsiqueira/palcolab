@@ -3,10 +3,12 @@ import { zoomAt } from '../domain/geometry';
 import type { Project } from '../domain/schema';
 import { exportJSON, exportPNG, readProjectFile } from '../export/files';
 import { exportRiderPDF } from '../export/pdf';
-import { copySelection, deleteSelection, nudge, paste, rotateSelection, useEditor, type Tool } from '../store/editor';
+import { minUnits, type AlignMode } from '../domain/align';
+import { alignableCount, alignSelection, copySelection, deleteSelection, nudge, paste, rotateSelection, useEditor, type Tool } from '../store/editor';
 import { loadLast, saveProject, startAutosave } from '../store/persistence';
 import BottomPanel from './BottomPanel';
-import Canvas, { fitView } from './Canvas';
+import Canvas, { COARSE, fitView } from './Canvas';
+import { ICONS, type IconName } from './icons';
 import Inspector from './Inspector';
 import { InstallButton } from './install';
 import Library from './Library';
@@ -16,10 +18,35 @@ import { TextInput, btnCls, primaryCls, useMedia } from './ui';
 const TOOLS: [Tool, string, string][] = [
   ['select', 'Selecionar', 'V'],
   ['pan', 'Mão', 'H'],
+  ['erase', 'Borracha', 'E'],
+  ['text', 'Texto', 'T'],
   ['measure', 'Régua', 'M'],
   ['calibrate', 'Calibrar planta', 'K'],
   ['polygon', 'Polígono do palco', 'P'],
 ];
+
+// Y negativo é o fundo do palco, que fica em cima na planta.
+const ALIGN: [AlignMode, string][] = [
+  ['left', 'Alinhar à esquerda'],
+  ['centerX', 'Centralizar na largura'],
+  ['right', 'Alinhar à direita'],
+  ['top', 'Alinhar ao fundo'],
+  ['centerY', 'Centralizar na profundidade'],
+  ['bottom', 'Alinhar à frente (plateia)'],
+  ['spreadX', 'Distribuir na largura'],
+  ['spreadY', 'Distribuir na profundidade'],
+];
+
+function IconButton({ icon, label, onClick, active, danger, disabled, badge }: { icon: IconName; label: string; onClick: () => void; active?: boolean; danger?: boolean; disabled?: boolean; badge?: number }) {
+  const size = COARSE ? 'h-10 w-10' : 'h-8 w-8';
+  const tone = active ? 'bg-slate-900 text-amber-300 shadow-inner' : danger ? 'text-rose-700 hover:bg-rose-50' : 'text-slate-700 hover:bg-slate-200';
+  return (
+    <button type="button" title={label} aria-label={label} aria-pressed={active} disabled={disabled} onClick={onClick} className={`relative flex ${size} shrink-0 items-center justify-center rounded ${tone} disabled:opacity-30`}>
+      {ICONS[icon]}
+      {badge !== undefined && badge > 1 && <span className="absolute -right-0.5 -top-0.5 min-w-[15px] rounded-full bg-rose-600 px-1 text-center text-[9px] font-bold leading-[15px] text-white">{badge}</span>}
+    </button>
+  );
+}
 
 function TopBar({ onNew, savedAt, wide }: { onNew: () => void; savedAt: number | null; wide: boolean }) {
   const name = useEditor((s) => s.project.meta.name);
@@ -91,29 +118,47 @@ function ToolBar({ wide }: { wide: boolean }) {
   const ppm = useEditor((s) => s.camera.ppm);
   const multi = useEditor((s) => s.multi);
   const count = useEditor((s) => s.selection.length);
-  const flat = 'shrink-0 whitespace-nowrap rounded px-2 py-1 text-xs text-slate-700 hover:bg-slate-200';
+  const units = useEditor((s) => (s.selection.length < 2 ? s.selection.length : alignableCount(s.project, s.selection)));
+  const [alignOpen, setAlignOpen] = useState(false);
+  const sep = <span className="mx-0.5 h-6 w-px shrink-0 bg-slate-300" />;
   return (
-    <div className="absolute left-2 top-2 z-10 flex max-w-[calc(100%-1rem)] items-center gap-1 overflow-x-auto rounded-md border border-slate-300 bg-white/95 p-1 shadow">
-      {TOOLS.map(([id, label, key]) => (
-        <button key={id} title={`${label} (${key})`} onClick={() => useEditor.getState().setTool(id)} className={`shrink-0 whitespace-nowrap rounded px-2 py-1 text-xs ${tool === id ? 'bg-slate-900 text-amber-300' : 'text-slate-700 hover:bg-slate-200'}`}>{label}</button>
-      ))}
-      <span className="mx-1 h-5 w-px shrink-0 bg-slate-300" />
-      <button className={`shrink-0 whitespace-nowrap rounded px-2 py-1 text-xs ${multi ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-200'}`} onClick={() => useEditor.getState().setMulti(!multi)} title="Cada toque em um item entra ou sai da seleção (equivale ao Shift)">Vários</button>
-      {count > 0 && (
-        <>
-          <button className={flat} onClick={() => { copySelection(); paste(); }} title="Duplicar (Ctrl+D)">Duplicar</button>
-          <button className={`${flat} text-rose-700`} onClick={deleteSelection} title="Remover (Delete)">Remover{count > 1 ? ` (${count})` : ''}</button>
-        </>
+    <div className="absolute left-2 top-2 z-10 max-w-[calc(100%-1rem)]">
+      <div role="toolbar" aria-label="Ferramentas da planta" className="flex items-center gap-0.5 overflow-x-auto rounded-md border border-slate-300 bg-white/95 p-1 shadow">
+        {TOOLS.map(([id, label, key]) => (
+          <IconButton key={id} icon={id} label={`${label} (${key})`} active={tool === id} onClick={() => useEditor.getState().setTool(id)} />
+        ))}
+        {sep}
+        <IconButton icon="multi" label="Vários: cada toque em um item entra ou sai da seleção (equivale ao Shift)" active={multi} onClick={() => useEditor.getState().setMulti(!multi)} />
+        {count > 0 && (
+          <>
+            <IconButton icon="duplicate" label="Duplicar (Ctrl+D)" onClick={() => { copySelection(); paste(); }} />
+            <IconButton icon="rotate" label="Girar 15° (R; Shift+R gira para o outro lado)" onClick={() => rotateSelection(15)} />
+            {units >= 2 && <IconButton icon="left" label="Alinhar e distribuir" active={alignOpen} onClick={() => setAlignOpen(!alignOpen)} />}
+            <IconButton icon="remove" label={count > 1 ? `Remover ${count} itens (Delete)` : 'Remover (Delete)'} danger badge={count} onClick={deleteSelection} />
+          </>
+        )}
+        {sep}
+        <IconButton icon="fit" label="Enquadrar tudo (F)" onClick={fitView} />
+        <label className="flex shrink-0 items-center gap-0.5 pl-1 pr-0.5 text-slate-600" title="Encaixe na grade">
+          {ICONS.snap}
+          <span className="sr-only">Encaixe na grade</span>
+          <select className="rounded border border-slate-300 bg-white px-1 py-0.5 text-xs" value={grid} onChange={(e) => useEditor.getState().setGridSnap(Number(e.target.value))}>
+            <option value={0}>livre</option><option value={0.05}>5 cm</option><option value={0.1}>10 cm</option><option value={0.25}>25 cm</option><option value={0.5}>50 cm</option><option value={1}>1 m</option>
+          </select>
+        </label>
+        {wide && <span className="shrink-0 px-1 font-mono text-[11px] text-slate-500">{ppm.toFixed(0)} px/m</span>}
+      </div>
+      {/* Fora da faixa rolável, para não ser cortado por ela. */}
+      {alignOpen && count > 0 && units >= 2 && (
+        <div role="group" aria-label="Alinhar e distribuir" className="mt-1 flex w-max flex-wrap items-center gap-0.5 rounded-md border border-slate-300 bg-white/95 p-1 shadow">
+          {ALIGN.map(([mode, label], i) => (
+            <span key={mode} className="contents">
+              {(i === 3 || i === 6) && sep}
+              <IconButton icon={mode} label={units < minUnits(mode) ? `${label} (precisa de 3 itens ou mais)` : label} disabled={units < minUnits(mode)} onClick={() => alignSelection(mode)} />
+            </span>
+          ))}
+        </div>
       )}
-      <span className="mx-1 h-5 w-px shrink-0 bg-slate-300" />
-      <button className={flat} onClick={fitView} title="Enquadrar tudo (F)">Enquadrar</button>
-      <label className="flex shrink-0 items-center gap-1 px-1 text-xs text-slate-600">
-        Encaixe
-        <select className="rounded border border-slate-300 bg-white px-1 py-0.5 text-xs" value={grid} onChange={(e) => useEditor.getState().setGridSnap(Number(e.target.value))}>
-          <option value={0}>livre</option><option value={0.05}>5 cm</option><option value={0.1}>10 cm</option><option value={0.25}>25 cm</option><option value={0.5}>50 cm</option><option value={1}>1 m</option>
-        </select>
-      </label>
-      {wide && <span className="shrink-0 px-1 font-mono text-[11px] text-slate-500">{ppm.toFixed(0)} px/m</span>}
     </div>
   );
 }
@@ -164,6 +209,8 @@ export default function App() {
       else if (!mod && k === 'm') s.setTool('measure');
       else if (!mod && k === 'k') s.setTool('calibrate');
       else if (!mod && k === 'p') s.setTool('polygon');
+      else if (!mod && k === 'e') s.setTool('erase');
+      else if (!mod && k === 't') s.setTool('text');
       else if (!mod && k === 'f') fitView();
       else if (mod && k === '0') { e.preventDefault(); fitView(); }
       else if (k === '+' || k === '=' || k === '-') {
