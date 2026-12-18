@@ -266,7 +266,12 @@ export default function Canvas() {
     // Um item: alças de tamanho e giro. Vários (ou uma composição): só a alça de giro do conjunto.
     const picked = !exportLayers && tool === 'select' ? project.objects.filter((o) => selection.includes(o.id) && !locked.has(o.layerId) && visible.has(o.layerId)) : [];
     const nodes = picked.length === selection.length ? picked.map((o) => stage.findOne(`#${o.id}`)).filter((n): n is Konva.Node => !!n) : [];
-    tr.nodes(nodes);
+    // Mesmos nós: só atualiza a caixa. Trocar os nós no meio do giro zera a rotação do
+    // Transformer, e o conjunto passava a girar sem parar; fora do gesto, a caixa girada
+    // (e a alça) ficam na direção em que o conjunto foi deixado.
+    const cur = tr.nodes();
+    if (cur.length === nodes.length && cur.every((n, i) => n === nodes[i])) tr.forceUpdate();
+    else tr.nodes(nodes);
     tr.getLayer()?.batchDraw();
   }, [selection, project.objects, locked, visible, exportLayers, tool]);
 
